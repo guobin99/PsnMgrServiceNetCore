@@ -1003,6 +1003,8 @@ public class CardPersonRow
     public byte? cardState { get; set; }
     public decimal? cardBalance { get; set; }
     public byte faceStatus { get; set; }
+    /// <summary>可用子系统编号，逗号分隔（来自 ST_SubSysRight）</summary>
+    public string? systems { get; set; }
 }
 
 public class CardNoProbe

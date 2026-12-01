@@ -159,15 +159,18 @@ public class PermissionService
     }
 }
 
-/// <summary>接口功能权限过滤器：声明在 Action 上，缺省不继承类级声明。</summary>
+/// <summary>
+/// 接口功能权限过滤器：声明在 Action 上，缺省不继承类级声明。
+/// 支持多权限码「任一命中即放行」，用于出纳授权这类 card 域与 system 域共存的兼容场景。
+/// </summary>
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
 public sealed class RequirePermissionAttribute : Attribute, IAuthorizationFilter
 {
-    private readonly string _permission;
+    private readonly string[] _permissions;
 
-    public RequirePermissionAttribute(string permission)
+    public RequirePermissionAttribute(params string[] permissions)
     {
-        _permission = permission;
+        _permissions = permissions ?? Array.Empty<string>();
     }
 
     public void OnAuthorization(AuthorizationFilterContext context)
@@ -180,8 +183,13 @@ public sealed class RequirePermissionAttribute : Attribute, IAuthorizationFilter
         }
 
         var permissionService = context.HttpContext.RequestServices.GetRequiredService<PermissionService>();
-        var hasPermission = permissionService.HasPermissionAsync(userNo, _permission).GetAwaiter().GetResult();
-        if (!hasPermission) context.Result = Api.Forbidden($"缺少权限：{_permission}");
+        foreach (var permission in _permissions)
+        {
+            if (string.IsNullOrWhiteSpace(permission)) continue;
+            if (permissionService.HasPermissionAsync(userNo, permission).GetAwaiter().GetResult()) return;
+        }
+
+        context.Result = Api.Forbidden("缺少权限：" + string.Join(" 或 ", _permissions));
     }
 }
 

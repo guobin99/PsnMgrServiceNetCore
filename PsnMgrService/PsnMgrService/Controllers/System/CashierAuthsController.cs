@@ -23,7 +23,7 @@ public class CashierAuthsController : ControllerBase
 
     /// <summary>GET api/system/cashier-auths</summary>
     [HttpGet]
-    [RequirePermission("system:cashierAuth:view")]
+    [RequirePermission("card:cashierAuth:view", "system:cashierAuth:view")]
     public async Task<IActionResult> List(
         [FromQuery] string? keyword,
         [FromQuery] bool onlyCashier = false,
@@ -67,7 +67,7 @@ public class CashierAuthsController : ControllerBase
 
     /// <summary>GET api/system/cashier-auths/devices：可选出纳机清单。</summary>
     [HttpGet("devices")]
-    [RequirePermission("system:cashierAuth:view")]
+    [RequirePermission("card:cashierAuth:view", "system:cashierAuth:view")]
     public async Task<IActionResult> Devices()
     {
         var items = await _context.ST_MOCs.AsNoTracking()
@@ -88,7 +88,7 @@ public class CashierAuthsController : ControllerBase
 
     /// <summary>GET api/system/cashier-auths/{userNo}</summary>
     [HttpGet("{userNo}")]
-    [RequirePermission("system:cashierAuth:view")]
+    [RequirePermission("card:cashierAuth:view", "system:cashierAuth:view")]
     public async Task<IActionResult> Get(string userNo)
     {
         var user = await _context.ST_UserInfos.AsNoTracking().FirstOrDefaultAsync(u => u.User_No == userNo);
@@ -115,7 +115,7 @@ public class CashierAuthsController : ControllerBase
 
     /// <summary>PUT api/system/cashier-auths/{userNo}：覆盖式保存，BS 不执行物理写卡。</summary>
     [HttpPut("{userNo}")]
-    [RequirePermission("system:cashierAuth:assign")]
+    [RequirePermission("card:cashierAuth:assign", "system:cashierAuth:assign")]
     public async Task<IActionResult> Save(string userNo, [FromBody] CashierAuthSaveRequest request)
     {
         if (request == null) return Api.BadRequest("缺少出纳授权数据");

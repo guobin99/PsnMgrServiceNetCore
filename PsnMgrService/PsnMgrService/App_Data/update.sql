@@ -1,7 +1,5 @@
 ﻿select * from st_sysparam where param_code='db_update_version'
 go
-
-
 if exists(select * from syscolumns where id=object_id('ST_Department') and name='Dept_Name')  
 	alter table ST_Department alter column Dept_Name varchar(100)
 if not exists(select * from syscolumns where id=object_id('ST_Department') and name='Dept_Sort')  
@@ -19,7 +17,6 @@ if NOT exists(select * from syscolumns where id=object_id('XF_WareInWeek') and n
 if NOT exists(select * from syscolumns where id=object_id('XF_WareInWeek') and name='Order_Copies')--可预订份数
 	ALTER TABLE XF_WareInWeek ADD Order_Copies int NULL
 go
-
 IF OBJECT_ID('dbo.SK_ScanCode') IS NULL
 		CREATE TABLE dbo.SK_ScanCode (
 			   ID_Key               bigint IDENTITY,       
@@ -35,10 +32,8 @@ IF OBJECT_ID('dbo.SK_ScanCode') IS NULL
 			   soruce_id_key        bigint,--源ID
 			   Consume_TimeLen      float null,
 			   open_id              varchar(100),
-			   
 			   pay_type             int not null default(0),--支付方式（0：帐户余额，1微信支付）
 			   pay_state            int null default(0),--支付状态（0：未支付成功,1支付成功）
-
 			   Consume_Mode         int null,--扣费模式(1)/用水模式/计流量/计时计次（不用，从终端机取）
 			   Unit_Price           money null,--扣款单位金额4（不用，从终端机取）
 			   Unit                 int null,--扣款单位4 （不用，从终端机取）		   
@@ -47,7 +42,6 @@ IF OBJECT_ID('dbo.SK_ScanCode') IS NULL
 			   PRIMARY KEY (ID_Key ASC)
 		)
 go
-
 /* ---------- 1. 访客临时卡池 ---------- */
 IF OBJECT_ID(N'dbo.WX_VisitorCard', N'U') IS NULL
 BEGIN
@@ -63,11 +57,9 @@ BEGIN
         Remark         nvarchar(100) NULL,
         CONSTRAINT PK_WX_VisitorCard PRIMARY KEY CLUSTERED (Card_No)
     );
-
     CREATE INDEX IX_WX_VisitorCard_State ON dbo.WX_VisitorCard (State, Card_No);
 END
 GO
-
 /* ---------- 2. 访客授权门点（ST_SysParam） ----------
    Param_Value 格式："控制器编号-门编号,控制器编号-门编号"
    例：01-1,01-2 表示控制器 01 的 1 号门、2 号门。
@@ -78,17 +70,14 @@ BEGIN
     VALUES ('VIS.DoorRights', N'访客授权门点（控制器-门，逗号分隔）', N'');
 END
 GO
-
 /* ---------- 3. 现场登记卡池（示例，按实际卡号/人员槽位修改后执行） ----------
    Mj_Person_ID 必须是 MJ_Person 里专供访客卡使用的固定人员，不能复用员工。
    建议先在 MJ_Person 建 N 个「访客卡槽」人员（User_No 如 VISITOR01..N），再登记到这里。
-
 INSERT INTO dbo.WX_VisitorCard (Card_No, Mj_Person_ID, State, Remark)
 VALUES ('10000001', 20001, 0, N'访客卡1号'),
        ('10000002', 20002, 0, N'访客卡2号'),
        ('10000003', 20003, 0, N'访客卡3号');
 */
-
 /*===========================================================
   微信移动端对接扩展脚本（H5服务号 + 微信小程序）
   执行顺序：1、glm_KQ_CalcDaily.sql（或KiMi版）→ 2、update.sql → 本脚本
@@ -120,7 +109,6 @@ CREATE TABLE WX_SmsCode(
   Mobile varchar(20), Code varchar(8), Scene varchar(20),
   Expire_Time datetime, Used bit default 0, Create_Time datetime default getdate())
 GO
-
 /* 考勤申诉表（补签走现有 KQ_FillAttend）**/
 IF OBJECT_ID('WX_KQ_Appeal') IS NULL
 CREATE TABLE WX_KQ_Appeal(
@@ -134,8 +122,6 @@ CREATE TABLE WX_KQ_Appeal(
   Create_Time datetime default getdate(),
   Update_Time datetime default getdate())
 GO
-
-
 IF OBJECT_ID(N'dbo.WX_KQ_Apply', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.WX_KQ_Apply
@@ -146,12 +132,10 @@ BEGIN
         Person_No     varchar(30)    NULL,
         Person_Name   nvarchar(50)   NULL,
         Apply_Type    varchar(10)    NOT NULL,          -- resign / leave / appeal
-
         -- 补签
         Supply_Date   varchar(10)    NULL,              -- yyyy-MM-dd
         Supply_Time   varchar(5)     NULL,              -- HH:mm
         Supply_Class  smallint       NULL,              -- 1=上班 2=下班
-
         -- 请假（允许跨天，首尾保留时间）
         Kind_No       varchar(4)     NULL,
         Kind_Name     nvarchar(20)   NULL,
@@ -159,12 +143,10 @@ BEGIN
         Leave_End     varchar(20)    NULL,              -- yyyy-MM-dd HH:mm
         Leave_Hour    float          NULL,              -- 自然小时数（合计）
         Leave_Days    int            NULL,              -- 覆盖天数
-
         -- 申诉
         Appeal_Date   varchar(10)    NULL,
         Appeal_Type   nvarchar(20)   NULL,              -- 迟到误判 / 早退误判 / 缺卡异常
         Appeal_Time   varchar(5)     NULL,              -- 应为的打卡时刻（回写补签用）
-
         Reason        nvarchar(200)  NULL,
         Status        tinyint        NOT NULL CONSTRAINT DF_WX_KQ_Apply_Status DEFAULT(0),
         Audit_User    nvarchar(50)   NULL,
@@ -176,7 +158,6 @@ BEGIN
         Create_Time   datetime       NOT NULL CONSTRAINT DF_WX_KQ_Apply_Create_Time DEFAULT(GETDATE()),
         CONSTRAINT PK_WX_KQ_Apply PRIMARY KEY CLUSTERED (ID_KEY)
     );
-
     CREATE UNIQUE INDEX UX_WX_KQ_Apply_No ON dbo.WX_KQ_Apply (Apply_No);
     CREATE INDEX IX_WX_KQ_Apply_Person ON dbo.WX_KQ_Apply (Person_ID, Create_Time DESC);
     CREATE INDEX IX_WX_KQ_Apply_Audit ON dbo.WX_KQ_Apply (Status, Apply_Type, Create_Time DESC);
@@ -193,7 +174,6 @@ CREATE TABLE WX_Message(
   Is_Read bit default 0,
   Create_Time datetime default getdate())
 GO
-
 /* ---------- 1. 工单主表 ---------- */
 IF OBJECT_ID(N'dbo.WX_Feedback', N'U') IS NULL
 BEGIN
@@ -218,13 +198,11 @@ BEGIN
         Create_Time   datetime      NOT NULL CONSTRAINT DF_WX_Feedback_Create_Time DEFAULT(GETDATE()),
         CONSTRAINT PK_WX_Feedback PRIMARY KEY CLUSTERED (ID_KEY)
     );
-
     CREATE UNIQUE INDEX UX_WX_Feedback_TicketNo ON dbo.WX_Feedback (Ticket_No);
     CREATE INDEX IX_WX_Feedback_Person ON dbo.WX_Feedback (Person_ID, Create_Time DESC);
     CREATE INDEX IX_WX_Feedback_Status ON dbo.WX_Feedback (Status, Create_Time DESC);
 END
 GO
-
 /* ---------- 2. 图片子表 ---------- */
 IF OBJECT_ID(N'dbo.WX_FeedbackImage', N'U') IS NULL
 BEGIN
@@ -238,25 +216,20 @@ BEGIN
         Create_Time  datetime       NOT NULL CONSTRAINT DF_WX_FeedbackImage_Create_Time DEFAULT(GETDATE()),
         CONSTRAINT PK_WX_FeedbackImage PRIMARY KEY CLUSTERED (ID_KEY)
     );
-
     CREATE INDEX IX_WX_FeedbackImage_Ticket ON dbo.WX_FeedbackImage (Ticket_No, Seq);
 END
 GO
 /* ST_SysParam 结构：Param_ID int IDENTITY 主键 / Param_Code varchar(20) / Param_Name varchar(100) / Param_Value varchar(100)，均 NOT NULL */
-
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_SysParam WHERE Param_Code = 'SYS.ServicePhone')
     INSERT INTO dbo.ST_SysParam (Param_Code, Param_Name, Param_Value)
     VALUES ('SYS.ServicePhone', N'客服电话', N'400-888-8888');
-
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_SysParam WHERE Param_Code = 'SYS.ServiceWindow')
     INSERT INTO dbo.ST_SysParam (Param_Code, Param_Name, Param_Value)
     VALUES ('SYS.ServiceWindow', N'服务窗口', N'行政楼一楼服务大厅');
-
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_SysParam WHERE Param_Code = 'SYS.ServiceTime')
     INSERT INTO dbo.ST_SysParam (Param_Code, Param_Name, Param_Value)
     VALUES ('SYS.ServiceTime', N'服务时间', N'工作日 9:00-17:00');
 GO
-
 /*====================== 0. 辅助标量函数 ======================*/
 IF OBJECT_ID('dbo.fnKQ_To24Hour') IS NOT NULL DROP FUNCTION dbo.fnKQ_To24Hour
 GO
@@ -340,7 +313,6 @@ BEGIN
     RETURN RIGHT('0'+CAST(@h AS VARCHAR(3)),2) + SUBSTRING(@BrushTime,3,LEN(@BrushTime)-2)
 END
 GO
-
 /*====================== 1. 内部过程: 装载班次段次 (fnSetClassInfo) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_SetClassInfo') IS NOT NULL DROP PROC dbo.KQ_pd_SetClassInfo
 GO
@@ -365,9 +337,7 @@ BEGIN
     UNION ALL SELECT 5,Sect5_InTime,Sect5_OutTime,Sect5_InCard,Sect5_OutCard,Sect5_Deduct,Sect5_Overtime,
            -ISNULL(Sect5_Ahead,0), c.Late3E, -c.Early3E, ISNULL(Sect5_After,0)
       FROM KQ_Class k CROSS JOIN #Ctx c WHERE k.Class_No=@ClassNo AND c.Id=1
-
     IF NOT EXISTS(SELECT 1 FROM #ClassSect) RETURN 0          -- 没有找到班次
-
     UPDATE #Ctx SET ClassNo=@ClassNo,
            ClassName=(SELECT Class_Name FROM KQ_Class WHERE Class_No=@ClassNo),
            ClassData=ISNULL(STUFF((SELECT ','+LTRIM(RTRIM(TimeIn))+'-'+LTRIM(RTRIM(TimeOut))
@@ -377,7 +347,6 @@ BEGIN
     RETURN 1
 END
 GO
-
 /*====================== 2. 内部过程: 初始化日报变量 (fnInitDailyInfo) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_InitDailyInfo') IS NOT NULL DROP PROC dbo.KQ_pd_InitDailyInfo
 GO
@@ -391,7 +360,6 @@ BEGIN
      WHERE Id=1
 END
 GO
-
 /*====================== 3. 内部过程: 班次匹配刷卡 + 自动补卡 ======================
    对应 fnMatchBrushCard / fnMatchBrushInCard / fnMathcBrushOutCard / fnAutoFillCard
 =======================================================================================*/
@@ -410,11 +378,9 @@ BEGIN
             @ld_OutTime DATETIME, @CardState INT, @j INT,
             @sOutTime DATETIME, @sOutFact DATETIME, @sInTime DATETIME, @sInFact DATETIME,
             @sInCard INT, @sOutCard INT
-
     SELECT @Mode=Worktime_Mode, @OvertimeBig=OvertimeBig, @Late3E=Late3E, @OutAddMinute=OutAddMinute
       FROM #Ctx WHERE Id=1
     SELECT @MaxIdx=ISNULL(MAX(Card_Index),0) FROM #PersonCard
-
     /*---- 1.计算各段实际时间与有效范围 ----*/
     UPDATE #ClassSect SET InTimeDT=dbo.fnKQ_To24Hour(TimeIn,@CurDateDT),
                           OutTimeDT=dbo.fnKQ_To24Hour(TimeOut,@CurDateDT)
@@ -428,20 +394,17 @@ BEGIN
     UPDATE cs SET cs.InTimeEnd=cs.OutTimeBgn
       FROM #ClassSect cs
      WHERE cs.InTimeEnd IS NOT NULL AND cs.OutTimeBgn IS NOT NULL AND cs.OutTimeBgn>cs.InTimeEnd
-
     /*---- 2.逐段匹配上下班刷卡 ----*/
     SET @SectNo=1
     WHILE @SectNo<=5
     BEGIN
         SELECT @InTime=InTimeDT, @OutTime=OutTimeDT FROM #ClassSect WHERE SectNo=@SectNo
         IF (@InTime IS NULL OR @OutTime IS NULL) AND @Mode<>3 BREAK      -- 段次时间为空退出
-
         SET @RangeSect = CASE WHEN @Mode=3 THEN 1 ELSE @SectNo END       -- "只算刷卡时间"用第1段范围
         SELECT @RInBgn=InTimeBgn, @RInEnd=InTimeEnd, @ROutBgn=OutTimeBgn, @ROutEnd=OutTimeEnd,
                @InTime=InTimeDT, @OutTime=OutTimeDT, @InCard=InCard, @OutCard=OutCard, @Overtime=Overtime
           FROM #ClassSect WHERE SectNo=@RangeSect
         SET @WriteSect=@SectNo
-
         IF @Mode<>4 AND @RInBgn IS NOT NULL AND @ROutEnd IS NOT NULL
         BEGIN
             /*======== 匹配上班刷卡 fnMatchBrushInCard ========*/
@@ -479,7 +442,6 @@ BEGIN
                 END
                 UPDATE #Ctx SET RecIndex=@i-1 WHERE Id=1
             END
-
             /*======== 匹配下班刷卡 fnMathcBrushOutCard ========*/
             IF @Mode=3 OR @OutCard<>0
             BEGIN
@@ -534,7 +496,6 @@ BEGIN
         END
         SET @SectNo=@SectNo+1
     END
-
     /*---- 3.自动补卡 fnAutoFillCard (从第5段往前) ----*/
     IF @Mode<>4
     BEGIN
@@ -579,7 +540,6 @@ BEGIN
     END
 END
 GO
-
 /*====================== 4. 内部过程: 休息处理 (fnDealWithRestMode) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_RestOneDay') IS NOT NULL DROP PROC dbo.KQ_pd_RestOneDay
 GO
@@ -645,7 +605,6 @@ BEGIN
             @HolidayName NVARCHAR(50), @isHoliday INT, @OfWeek VARCHAR(1), @DayNo VARCHAR(2), @p INT
     SELECT @RestMode=ISNULL(Rest_Mode,0), @RestDays=ISNULL(Rest_Days,''), @OTMode=Overtime_Mode,
            @TxtFillClass=TxtFillClass FROM #Ctx WHERE Id=1
-
     /* 法定假日判断 (KQ_Holiday.Holiday_Date 存 MM-DD) */
     SET @isHoliday=0
     SELECT @HolidayName=Holiday_Name FROM KQ_Holiday WHERE Holiday_Date=SUBSTRING(@CurDate,6,5)
@@ -660,7 +619,6 @@ BEGIN
             RETURN
         END
     END
-
     /* 是否休息日 (1=按星期, 2=按日期; 带.5表示半天) */
     SET @OfWeek=CAST((DATEPART(weekday,@CurDateDT)+@@DATEFIRST-2)%7+1 AS VARCHAR(1))   -- 周一=1..周日=7
     SET @DayNo=SUBSTRING(@CurDate,9,2)
@@ -686,7 +644,6 @@ BEGIN
     ELSE UPDATE #Ctx SET OvertimeClass='P' WHERE Id=1                   -- 平时加班
 END
 GO
-
 /*====================== 5. 内部过程: 请假处理 (fnDealWithLeaveData) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_DealLeaveData') IS NOT NULL DROP PROC dbo.KQ_pd_DealLeaveData
 GO
@@ -700,7 +657,6 @@ BEGIN
             @LeaveHour DECIMAL(12,2), @LeaveData VARCHAR(200), @LeaveName NVARCHAR(200),
             @LateMinute INT, @EarlyMinute INT, @LeaveDatum INT, @IsDeductLE INT
     SELECT @LeaveDatum=LeaveDatum, @IsDeductLE=IsDeductLE FROM #Ctx WHERE Id=1
-
     DECLARE cur_Leave CURSOR LOCAL FAST_FORWARD FOR
         SELECT Kind_No, Kind_Name, Leave_Hour, Is_Deduct, IsOutLeave
           FROM #Leave WHERE Leave_Date=@CurDate
@@ -711,11 +667,9 @@ BEGIN
         SELECT @Must=MustWork, @Fact=FactWork, @Absent=AbsentWork, @Over=OverAbsent,
                @LeaveHour=LeaveHour, @LeaveData=LeaveData, @LeaveName=LeaveName,
                @LateMinute=LateMinute, @EarlyMinute=EarlyMinute FROM #Ctx WHERE Id=1
-
         SET @li_Value=@Leave_Hour
         IF @li_Value=0 SET @li_Value=@Must               -- 请假小时=0 视为请假整天
         SET @li_Value0=@li_Value
-
         IF @Absent>0
         BEGIN
             IF @Over>0                                   -- 优先抵扣未加班旷工
@@ -735,7 +689,6 @@ BEGIN
                 END
                 ELSE IF @is_OutLeave=0
                 BEGIN SET @Absent=@Absent-@li_Value SET @Fact=@Fact+@li_Value END
-
                 /* fnLeaveOutLateEarly(-Absent): 请假抵扣早退迟到 */
                 IF @Absent<=0 AND @IsDeductLE=1
                    AND ((@EarlyMinute+@Absent*60>=0) OR (ABS(@LateMinute+@EarlyMinute+@Absent*60)<=60))
@@ -755,7 +708,6 @@ BEGIN
                     IF @Valuex>0 SET @Absent=-CAST(ROUND(@Valuex/60.0,1) AS DECIMAL(12,2))
                     ELSE SET @Absent=0
                 END
-
                 IF @Absent<0 AND @LeaveDatum=1 SET @Fact=@Fact+@Absent
             END
         END
@@ -780,25 +732,20 @@ BEGIN
             END
             IF @is_Deduct=1 SET @Fact=@Fact-@li_Value
         END
-
         IF @Absent<0 SET @Absent=0                       -- 与原程序一致
         IF @Over<0 SET @Over=0
         IF @Fact>@Must SET @Fact=@Must
-
         SET @LeaveHour=@LeaveHour+@li_Value0
         SET @LeaveData=@LeaveData+@Kind_No+'/'+CAST(@li_Value0 AS VARCHAR(20))+','
         SET @LeaveName=@LeaveName+@Kind_Name+','
-
         UPDATE #Ctx SET MustWork=@Must, FactWork=@Fact, AbsentWork=@Absent, OverAbsent=@Over,
                LateMinute=@LateMinute, EarlyMinute=@EarlyMinute,
                LeaveHour=@LeaveHour, LeaveData=@LeaveData, LeaveName=@LeaveName WHERE Id=1
-
         FETCH NEXT FROM cur_Leave INTO @Kind_No,@Kind_Name,@Leave_Hour,@is_Deduct,@is_OutLeave
     END
     CLOSE cur_Leave DEALLOCATE cur_Leave
 END
 GO
-
 /*====================== 6. 内部过程: 其它异常 (fnCalcOtherException) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_DealOtherException') IS NOT NULL DROP PROC dbo.KQ_pd_DealOtherException
 GO
@@ -809,7 +756,6 @@ BEGIN
             @TxtFillAttend NVARCHAR(10), @TxtAdjustRest NVARCHAR(10)
     SELECT @OTMode=Overtime_Mode, @OvertimeDatum=OvertimeDatum,
            @TxtFillAttend=TxtFillAttend, @TxtAdjustRest=TxtAdjustRest FROM #Ctx WHERE Id=1
-
     /*1.补出勤*/
     IF (SELECT AbsentWork FROM #Ctx WHERE Id=1)>0
        AND EXISTS(SELECT 1 FROM #FillAttend WHERE Fill_Date=@CurDate AND Fill_Class=0)
@@ -859,7 +805,6 @@ BEGIN
     UPDATE #Ctx SET OvertimeClass='X' WHERE Id=1 AND MustWork=0 AND OvertimeHour>0 AND OvertimeClass='P'
 END
 GO
-
 /*====================== 7. 内部过程: 灵活班次评分 (fnCalcClassScore) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_CalcClassScore') IS NOT NULL DROP PROC dbo.KQ_pd_CalcClassScore
 GO
@@ -871,7 +816,6 @@ BEGIN
             @InTime DATETIME, @OutTime DATETIME, @InFact DATETIME, @OutFact DATETIME,
             @InCard INT, @OutCard INT, @Overtime BIT, @ClassName NVARCHAR(50)
     SELECT @Vaild=0, @Must=0, @Score=0, @Done=0
-
     DECLARE cur_S CURSOR LOCAL FAST_FORWARD FOR
         SELECT InTimeDT, OutTimeDT, InFact, OutFact, InCard, OutCard, Overtime
           FROM #ClassSect WHERE InTimeDT IS NOT NULL ORDER BY SectNo
@@ -927,7 +871,6 @@ BEGIN
         END
     END
     CLOSE cur_S DEALLOCATE cur_S
-
     IF @Must>0 SET @Score=@Score+(@Vaild*1.0/@Must)*5          -- 合法刷卡得分
     IF @ClassNo=@PriorClassNo SET @Score=@Score+2              -- 与前一天同班
     SET @Score=ROUND(@Score,2)
@@ -935,7 +878,6 @@ BEGIN
     IF @Must=0 OR CHARINDEX('X',@ClassName)>0 SET @Score=5.8   -- 灵活中的自动休息日
 END
 GO
-
 /*====================== 8. 内部过程: 规律班次 (fnSetRuleClassInfo / fnGetDateClassNo) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_SetRuleClassInfo') IS NOT NULL DROP PROC dbo.KQ_pd_SetRuleClassInfo
 GO
@@ -979,7 +921,6 @@ BEGIN
     SELECT @DayClassNo=Shift_ClassNo FROM #RuleSub WHERE @liMod>=RangeBgn AND @liMod<RangeEnd
 END
 GO
-
 /*====================== 9. 内部过程: 计算并写入一天数据 (fnCalcDailyData + fnInsertOneDateData) ======================*/
 IF OBJECT_ID('dbo.KQ_pd_CalcOneDay') IS NOT NULL DROP PROC dbo.KQ_pd_CalcOneDay
 GO
@@ -1004,7 +945,6 @@ BEGIN
             @S1In VARCHAR(16),@S1Out VARCHAR(16),@S2In VARCHAR(16),@S2Out VARCHAR(16),
             @S3In VARCHAR(16),@S3Out VARCHAR(16),@S4In VARCHAR(16),@S4Out VARCHAR(16),
             @S5In VARCHAR(16),@S5Out VARCHAR(16),@OfWeek NVARCHAR(2),@BrushData VARCHAR(255)
-
     SELECT @Mode=Worktime_Mode, @OTMode=Overtime_Mode,
            @Late1S=Late1S,@Late1E=Late1E,@Late2E=Late2E,@Late3E=Late3E,
            @Early1S=Early1S,@Early1E=Early1E,@Early2E=Early2E,@Early3E=Early3E,
@@ -1012,7 +952,6 @@ BEGIN
            @TxtAbsent=TxtAbsent,@TxtLeave=TxtLeave,@TxtLate=TxtLate,@TxtEarly=TxtEarly,
            @TxtForget=TxtForget,@BCardForget=BCardForget
       FROM #Ctx WHERE Id=1
-
     /*============== 1.按考勤方式计算 ==============*/
     IF @Mode=1      /* ---- 按班次刷卡 fnWorkInClass ---- */
     BEGIN
@@ -1023,10 +962,8 @@ BEGIN
                    @Deduct=ISNULL(Deduct,0),@Overtime=Overtime
               FROM #ClassSect WHERE SectNo=@SectNo
             IF @@ROWCOUNT=0 OR @InTime IS NULL BREAK          -- 没有上班时间就退出
-
             SET @li_SectLate=0 SET @li_SectEarly=0 SET @ls_SectLate='' SET @ls_SectEarly=''
             SET @ld_InFact=@InFact SET @ld_OutFact=@OutFact
-
             IF @Overtime=0                                    -- 非加班段
             BEGIN
                 SET @li_SectMust=dbo.fnKQ_MinutesBetween(@OutTime,@InTime)-@Deduct
@@ -1071,7 +1008,6 @@ BEGIN
                     SET @li_SectFact=dbo.fnKQ_FactWorkHour(@li_SectMust,@li_SectFact,@Deduct)
                 END
                 ELSE SET @li_SectFact=0
-
                 /* 累加 fnAddUpDailyData */
                 UPDATE #Ctx SET MustWork=MustWork+@li_SectMust, FactWork=FactWork+@li_SectFact,
                        LateMinute=LateMinute+@li_SectLate, LateData=LateData+@ls_SectLate,
@@ -1155,7 +1091,6 @@ BEGIN
          WHERE Id=1
         UPDATE #Ctx SET AbsentWork=MustWork-FactWork WHERE Id=1
     END
-
     /*============== 2.考勤方式<>4 的公共处理 (fnCalcDailyData 后半) ==============*/
     IF @Mode<>4
     BEGIN
@@ -1182,16 +1117,13 @@ BEGIN
                         +dbo.fnKQ_FormatData(LateMinute+EarlyMinute,@MinToHour,@OneHour,@HalfHour,@Decimals)
          WHERE Id=1 AND LateMinute+EarlyMinute>0 AND @MinToHour IS NOT NULL
            AND (SELECT IsDeducte FROM #Ctx WHERE Id=1)=0
-
         EXEC dbo.KQ_pd_DealLeaveData @CurDate                        -- 请假异常处理
         EXEC dbo.KQ_pd_DealOtherException @CurDate                   -- 其它异常
-
         UPDATE #Ctx SET FactWork=0    WHERE Id=1 AND FactWork<0
         UPDATE #Ctx SET MustWork=0    WHERE Id=1 AND MustWork<0
         UPDATE #Ctx SET OvertimeHour=0 WHERE Id=1 AND OvertimeHour<0
         UPDATE #Ctx SET OverAbsent=0  WHERE Id=1 AND OverAbsent<0
         UPDATE #Ctx SET AbsentWork=0  WHERE Id=1 AND AbsentWork<0
-
         /* 平时加班作正常出勤 / 法定假上班作正常出勤 */
         SELECT @OvertimeClass=OvertimeClass FROM #Ctx WHERE Id=1
         IF (SELECT IsOverTimeAsWorkTime FROM #Ctx WHERE Id=1)=1 AND @OvertimeClass='P'
@@ -1202,13 +1134,11 @@ BEGIN
             UPDATE #Ctx SET MustWork=OvertimeHour, FactWork=OvertimeHour,
                    OvertimeHour=0, OvertimeClass='', Reason='' WHERE Id=1
     END
-
     /*============== 3.写入一天结果 (fnInsertOneDateData) ==============*/
     SELECT @OvertimeClass=OvertimeClass, @AbsentWork=AbsentWork, @LeaveHour=LeaveHour,
            @LateMinute=LateMinute, @EarlyMinute=EarlyMinute, @Reason=Reason,
            @OvertimeHour=OvertimeHour
       FROM #Ctx WHERE Id=1
-
     IF @OvertimeHour<=0 SET @OvertimeClass=''
     IF @AbsentWork<=0 SET @AbsentWork=0 ELSE SET @Reason=@Reason+N','+@TxtAbsent
     IF @LeaveHour>0 SET @Reason=@Reason+N','+@TxtLeave
@@ -1217,7 +1147,6 @@ BEGIN
     SET @Reason=SUBSTRING(@Reason,2,40)
     IF @OvertimeHour*60<=(SELECT OvertimeBig FROM #Ctx WHERE Id=1)
     BEGIN SET @OvertimeHour=0 SET @OvertimeClass='' END
-
     /* 各段实际时间字符串 + 漏刷卡标志 */
     SET @S1In=NULL SET @S1Out=NULL SET @S2In=NULL SET @S2Out=NULL
     SET @S3In=NULL SET @S3Out=NULL SET @S4In=NULL SET @S4Out=NULL
@@ -1247,7 +1176,6 @@ BEGIN
         END
         SET @SectNo=@SectNo+1
     END
-
     /* 刷卡数据 Brush_Data (fnGetBrushData) */
     IF @Mode<>4
         SELECT @BrushData=LEFT(ISNULL(STUFF((
@@ -1262,12 +1190,9 @@ BEGIN
              ORDER BY pc.Card_Index
              FOR XML PATH(''),TYPE).value('.','VARCHAR(MAX)'),1,1,''),''),255)
     ELSE SET @BrushData=''
-
     /* 漏刷卡 (旷工>1小时 且 启用漏刷卡 且 有单边刷卡) */
     IF @BCardForget=1 AND @AbsentWork>1 AND @BCardForgetFlag=1 SET @Reason=@TxtForget
-
     SET @OfWeek=SUBSTRING(N'一二三四五六日',(DATEPART(weekday,@CurDateDT)+@@DATEFIRST-2)%7+1,1)
-
     /*INSERT INTO #Daily (Person_ID,Worktime_Date,OfClass,OfClassX,OfClassY,OfClassZ,*/
 	INSERT INTO #Daily (Person_ID, Worktime_Date, OfWeek, Class_No, Class_Data, Brush_Data,
         Sect1_InFact,Sect1_OutFact,Sect2_InFact,Sect2_OutFact,Sect3_InFact,Sect3_OutFact,
@@ -1283,7 +1208,6 @@ BEGIN
       FROM #Ctx c WHERE c.Id=1
 END
 GO
-
 IF OBJECT_ID('dbo.KQ_pd_CalcOneDayFull') IS NOT NULL DROP PROC dbo.KQ_pd_CalcOneDayFull
 GO
 CREATE PROC dbo.KQ_pd_CalcOneDayFull @ClassNo VARCHAR(20), @CurDate VARCHAR(10), @CurDateDT DATETIME
@@ -1298,7 +1222,6 @@ BEGIN
     RETURN 1
 END
 GO
-
 IF OBJECT_ID('dbo.KQ_pd_CalcDaily') IS NOT NULL DROP PROC dbo.KQ_pd_CalcDaily
 GO
 /*
@@ -1319,7 +1242,6 @@ BEGIN
     SET NOCOUNT ON
     DECLARE @DateBgnDT DATETIME, @DateEndDT DATETIME
     SET @DateBgnDT=CAST(@DateBgn AS DATETIME) SET @DateEndDT=CAST(@DateEnd AS DATETIME)
-
     DECLARE @Person_ID INT, @Person_Name NVARCHAR(30), @Class_No VARCHAR(20),
             @WorktimeMode INT, @OTMode INT, @RestMode INT, @RestDays VARCHAR(60),
             @OnWork VARCHAR(10), @OffWork VARCHAR(10), @IsOTWT BIT, @IsHoliWT BIT,
@@ -1328,14 +1250,12 @@ BEGIN
             @SubNo VARCHAR(20), @Score DECIMAL(12,2), @RecIdx INT, @BestNo VARCHAR(20), @BestRec INT,
             @MaxIdx INT, @cur INT, @found INT, @r INT,
             @DailyTbl SYSNAME, @sql NVARCHAR(4000)
-
     /*========== 0.人员范围: 若调用方未建 #Person 则统计全部人员 (fnPreparePerson) ==========*/
     IF OBJECT_ID('tempdb..#Person') IS NULL
     BEGIN
         CREATE TABLE #Person (Person_ID INT PRIMARY KEY)
         /*INSERT INTO #Person SELECT Person_ID FROM KQ_Person*/
     END
-
 	IF NULLIF(@PersonList,'') IS NOT NULL
     BEGIN
         DECLARE @tmp varchar(8000), @item varchar(20), @p int
@@ -1353,7 +1273,6 @@ BEGIN
     END
     ELSE
         INSERT #Person SELECT Person_ID FROM KQ_Person
-
     /*========== 1.公共临时表 ==========*/
     IF OBJECT_ID('tempdb..#Ctx') IS NOT NULL DROP TABLE #Ctx
     CREATE TABLE #Ctx (
@@ -1384,7 +1303,6 @@ BEGIN
         TxtAbsent, TxtLeave, TxtLate, TxtEarly, TxtFillClass, TxtAdjustRest, TxtFillAttend, TxtForget)
     VALUES (1, 0, @BCardForget, 30,
             N'旷工', N'请假', N'迟到', N'早退', N'调休补班', N'调休', N'补出勤', N'漏刷卡')
-
     /* 装载考勤参数 (fnInitAttendParam) */
     UPDATE c SET
         c.Late1S=ISNULL(p.late1s,0),      c.Late1E=ISNULL(p.late1e,0),
@@ -1418,7 +1336,6 @@ BEGIN
           MAX(CASE WHEN Param_Code='voutaddminute'    THEN CAST(Param_Value AS INT) END) outaddminute
         FROM KQ_SysParam) p
      WHERE c.Id=1
-
     IF OBJECT_ID('tempdb..#ClassSect') IS NOT NULL DROP TABLE #ClassSect
     CREATE TABLE #ClassSect (
         SectNo INT PRIMARY KEY, TimeIn VARCHAR(5), TimeOut VARCHAR(5),
@@ -1428,7 +1345,6 @@ BEGIN
         InTimeBgn DATETIME NULL, InTimeEnd DATETIME NULL,
         OutTimeBgn DATETIME NULL, OutTimeEnd DATETIME NULL,
         InFact DATETIME NULL, OutFact DATETIME NULL)
-
     IF OBJECT_ID('tempdb..#PersonCard') IS NOT NULL DROP TABLE #PersonCard
     CREATE TABLE #PersonCard (Card_Index INT IDENTITY PRIMARY KEY,
         Brush_Date VARCHAR(10), Brush_Time VARCHAR(8), Data_Flag INT, Brush_TimeDT DATETIME)
@@ -1450,7 +1366,6 @@ BEGIN
     CREATE TABLE #AgileScore (ClassNo VARCHAR(20), Score DECIMAL(12,2), RecIndex INT)
     IF OBJECT_ID('tempdb..#AgileFacts') IS NOT NULL DROP TABLE #AgileFacts
     CREATE TABLE #AgileFacts (ClassNo VARCHAR(20), SectNo INT, InFact DATETIME, OutFact DATETIME)
-
     /*========== 2.收集刷卡数据 (fnCollectBrushCard) ==========*/
     IF OBJECT_ID('tempdb..#BrushCard') IS NOT NULL DROP TABLE #BrushCard
     CREATE TABLE #BrushCard (Person_ID INT, Brush_Date VARCHAR(10), Brush_Time VARCHAR(8), Data_Flag INT)
@@ -1468,7 +1383,6 @@ BEGIN
        AND s.Supply_Date<=CONVERT(VARCHAR(10),DATEADD(day, 1,@DateEndDT),120)
        AND s.Person_ID IN (SELECT Person_ID FROM #Person)
        /*AND (@bAudit=0 OR EXISTS(SELECT 1 FROM AD_Auditing a WHERE a.BillIDKEY=s.ID_Key AND a.Bill_TableName='KQ_SupplyTime' AND a.ADState='11111111'))*/
-
     /*========== 3.日报结果临时表 (#Daily) ==========*/
     IF OBJECT_ID('tempdb..#Daily') IS NOT NULL DROP TABLE #Daily
     CREATE TABLE #Daily (
@@ -1483,7 +1397,6 @@ BEGIN
         Reason NVARCHAR(60), Leave_Hour DECIMAL(12,2), Leave_Data VARCHAR(100), Leave_Name NVARCHAR(100),
         Overtime_Hour DECIMAL(12,2), Overtime_Class VARCHAR(2),
         Late_Minute INT, Late_Data VARCHAR(100), Early_Minute INT, Early_Data VARCHAR(100))
-
     /*========== 4.逐人计算 (fnCycleDealPerson) ==========*/
     DECLARE cur_Person CURSOR LOCAL FAST_FORWARD FOR
         SELECT A.Person_ID, ISNULL(B.Person_Name,N''), A.Class_No,
@@ -1503,7 +1416,6 @@ BEGIN
         IF LTRIM(RTRIM(ISNULL(@Class_No,'')))<>''                    -- 班次为空跳过
         BEGIN
             IF @WorktimeMode NOT IN (1,2,3,4) SET @WorktimeMode=1    -- 未知方式按"按班次刷卡"
-
             /* fnInitAttendInfo */
             UPDATE #Ctx SET Person_ID=@Person_ID, Person_Name=@Person_Name,
                    Worktime_Mode=@WorktimeMode, Overtime_Mode=@OTMode,
@@ -1513,14 +1425,12 @@ BEGIN
                    RecIndex=0, CurDateDT=NULL, ClassNo='', ClassName='', ClassData='',
                    RuleMode=0, RuleCycle=0, RuleStart=NULL
              WHERE Id=1
-
             /* 装载个人原始刷卡记录 (fnLoadPersonData) */
             TRUNCATE TABLE #PersonCard
             INSERT INTO #PersonCard (Brush_Date, Brush_Time, Data_Flag, Brush_TimeDT)
             SELECT Brush_Date, Brush_Time, Data_Flag, CAST(Brush_Date+' '+Brush_Time AS DATETIME)
               FROM #BrushCard WHERE Person_ID=@Person_ID
              ORDER BY Brush_Date, Brush_Time
-
             /* 装载个人异常数据 (fnLoadExceptionData, 含审批流过滤) */
             TRUNCATE TABLE #AdjClass
             INSERT INTO #AdjClass SELECT Adjust_Date, Class_No FROM KQ_AdjustClass a
@@ -1548,24 +1458,20 @@ BEGIN
              WHERE a.Person_ID=@Person_ID AND a.Fill_Date BETWEEN @DateBgn AND @DateEnd
               /*  AND (@bAudit=0 OR EXISTS(SELECT 1 FROM AD_Auditing x
                      WHERE x.BillIDKEY=a.ID_Key AND x.Bill_TableName='KQ_FillAttend' AND x.ADState='11111111'))*/
-
             /* 班次类型: A正常 B规律 C灵活 其他=自定义 */
             SET @ClassType=LEFT(@Class_No,1)
             SET @CurClassNo='' SET @PriorClassNo=''
             IF @ClassType='C' AND NOT EXISTS(SELECT 1 FROM KQ_AgileClassSub WHERE Class_No=@Class_No) SET @ClassType='X'
             IF @ClassType NOT IN ('A','B','C')
                AND NOT EXISTS(SELECT 1 FROM KQ_DefineClassSub WHERE Class_No=@Class_No) SET @ClassType='X'
-
             SET @CurDateDT=@DateBgnDT
             WHILE @CurDateDT<=@DateEndDT AND @ClassType<>'X'
             BEGIN
                 SET @CurDate=CONVERT(VARCHAR(10),@CurDateDT,120)
                 UPDATE #Ctx SET CurDateDT=@CurDateDT WHERE Id=1
-
                 /* 未上岗/已离职跳过 (fnDateWorking) */
                 IF (@OnWork<>'' AND @CurDate<@OnWork) OR (@OffWork<>'' AND @CurDate>=@OffWork)
                 BEGIN SET @CurDateDT=@CurDateDT+1 CONTINUE END
-
                 /*---------- 灵活班次 ----------*/
                 IF @ClassType='C' AND EXISTS(SELECT 1 FROM #AdjClass WHERE Adjust_Date=@CurDate)
                 BEGIN                                   -- 当天有调班按普通方式
@@ -1607,7 +1513,6 @@ BEGIN
                         FETCH NEXT FROM cur_Agile INTO @SubNo
                     END
                     CLOSE cur_Agile DEALLOCATE cur_Agile
-
                     SELECT TOP 1 @BestNo=ClassNo, @BestRec=RecIndex FROM #AgileScore ORDER BY Score DESC
                     IF @BestNo IS NOT NULL
                     BEGIN
@@ -1668,7 +1573,6 @@ BEGIN
                 @WorktimeMode,@OTMode,@RestMode,@RestDays,@OnWork,@OffWork,@IsOTWT,@IsHoliWT
     END
     CLOSE cur_Person DEALLOCATE cur_Person
-
     /*========== 5.保存结果 (fnSaveCalcResult, 支持历史表后缀) ==========*/
     SET @DailyTbl=QUOTENAME('KQ_Daily'+@TableSuffix)
     BEGIN TRY
@@ -1677,7 +1581,6 @@ BEGIN
                   N' WHERE Worktime_Date>=@d1 AND Worktime_Date<=@d2'+
                   N' AND Person_ID IN (SELECT Person_ID FROM #Person)'
         EXEC sp_executesql @sql, N'@d1 VARCHAR(10),@d2 VARCHAR(10)', @DateBgn, @DateEnd
-
         SET @sql=N'INSERT INTO '+@DailyTbl+N'(
  Person_ID,Worktime_Date,OfWeek,Class_No,Class_Data,Brush_Data,
  Sect1_InFact,Sect1_OutFact,Sect2_InFact,Sect2_OutFact,Sect3_InFact,Sect3_OutFact,
@@ -1700,7 +1603,6 @@ BEGIN
     END CATCH
 END
 GO
-
 /*===========================================================
   微信充值幂等与查询性能（V2/V3 共用）
   ST_SupplyFund.Out_Trade_No 用于「同一商户单号只入账一次」，
@@ -1712,21 +1614,17 @@ BEGIN
     CREATE UNIQUE INDEX UX_ST_SupplyFund_Out_Trade_No ON ST_SupplyFund(Out_Trade_No) WHERE Out_Trade_No IS NOT NULL
 END
 GO
-
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_WX_RechargeLog_Out_Trade_No' AND object_id = OBJECT_ID('WX_RechargeLog'))
 BEGIN
     CREATE INDEX IX_WX_RechargeLog_Out_Trade_No ON WX_RechargeLog(Out_Trade_No)
 END
 GO
-
-
 /*===========================================================
   人脸通 BS：系统管理-组织与权限
   1) 只新增 BS_ 前缀对象与可空扩展列，不修改/删除 CS 既有结构
   2) 脚本幂等，可重复执行
   3) BS 菜单写入 ST_MenuInfo（System_No='BS'，Menu_ID 9000-9999 段）
 ===========================================================*/
-
 /*---------- 12.3 新增可空列 ----------*/
 IF COL_LENGTH('dbo.ST_UserInfo', 'BS_Dept_ID') IS NULL
     ALTER TABLE dbo.ST_UserInfo ADD BS_Dept_ID INT NULL;
@@ -1747,7 +1645,6 @@ IF COL_LENGTH('dbo.ST_Department', 'BS_Sort_No') IS NULL
 IF COL_LENGTH('dbo.ST_Department', 'BS_Dept_Type') IS NULL
     ALTER TABLE dbo.ST_Department ADD BS_Dept_Type VARCHAR(20) NULL;
 GO
-
 /*---------- 12.2 新增 BS_ 表 ----------*/
 IF OBJECT_ID('dbo.BS_RightCodeMap', 'U') IS NULL
 BEGIN
@@ -1763,7 +1660,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_UserDataScope', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_UserDataScope (
@@ -1777,7 +1673,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_UserMOCRight', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_UserMOCRight (
@@ -1789,7 +1684,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_UserSubSysRight', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_UserSubSysRight (
@@ -1801,7 +1695,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_OperLog', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_OperLog (
@@ -1824,7 +1717,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_LoginLog', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_LoginLog (
@@ -1842,7 +1734,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_SysConfig', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_SysConfig (
@@ -1856,7 +1747,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_PwdHistory', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_PwdHistory (
@@ -1868,7 +1758,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_AuthToken', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_AuthToken (
@@ -1883,7 +1772,6 @@ BEGIN
     )
 END
 GO
-
 /*---------- 12.5 索引补充 ----------*/
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_UserInfo_Dept' AND object_id = OBJECT_ID('ST_UserInfo'))
     CREATE INDEX IX_BS_UserInfo_Dept ON dbo.ST_UserInfo (BS_Dept_ID) INCLUDE (Role_No, Is_Del);
@@ -1902,13 +1790,11 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_PwdHistory_User' AN
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_AuthToken_User' AND object_id = OBJECT_ID('BS_AuthToken'))
     CREATE INDEX IX_BS_AuthToken_User ON dbo.BS_AuthToken (User_No, Revoked, Expire_Time);
 GO
-
 /*---------- 12.6 初始化：子系统、BS 菜单、权限位、权限码映射、版本 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_SubSystem WHERE System_No = 'BS')
     INSERT INTO dbo.ST_SubSystem (System_No, System_Name, System_ExeName, Index_No)
     VALUES ('BS', N'人脸通BS管理端', 'Web', 9);
 GO
-
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = 9000)
     INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
     VALUES (9000, 'BS', 'BS', N'人脸通BS', -1, 1, NULL, 100);
@@ -1916,7 +1802,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = 9009)
     INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
     VALUES (9009, 'BS', 'BS_SYSTEM', N'系统管理', 9000, 1, NULL, 9);
 GO
-
 DECLARE @Menus TABLE (
     Menu_ID INT NOT NULL,
     Menu_No VARCHAR(20) NOT NULL,
@@ -1943,7 +1828,6 @@ INSERT INTO @RightNames (Right_ID, Right_Name, Suffix) VALUES
     ('6', N'分配权限', 'assign'),
     ('7', N'启停', 'status'),
     ('8', N'复制', 'copy');
-
 DECLARE @MenuId INT, @MenuNo VARCHAR(20), @Rights VARCHAR(10), @RightId CHAR(1), @RightName NVARCHAR(20), @Suffix VARCHAR(20);
 DECLARE @MenuName NVARCHAR(20), @FormName VARCHAR(50), @MenuIndex TINYINT;
 DECLARE @Index INT, @Resource VARCHAR(30), @PermissionCode VARCHAR(64);
@@ -1956,7 +1840,6 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = @MenuId)
         INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
         VALUES (@MenuId, 'BS', @MenuNo, @MenuName, 9009, 1, @FormName, @MenuIndex);
-
     SET @Index = 1;
     WHILE @Index <= LEN(@Rights)
     BEGIN
@@ -1967,13 +1850,11 @@ BEGIN
             VALUES (@RightId, @MenuNo, @RightName);
         SET @Index = @Index + 1;
     END
-
     IF NOT EXISTS (SELECT 1 FROM dbo.ST_RightInfo WHERE Menu_ID = @MenuId)
         INSERT INTO dbo.ST_RightInfo (Menu_ID, Form_Name, Right_Values, Remark)
         VALUES (@MenuId, @MenuNo, @Rights, N'BS页面权限位');
     ELSE
         UPDATE dbo.ST_RightInfo SET Right_Values = @Rights WHERE Menu_ID = @MenuId;
-
     SET @Resource = LOWER(SUBSTRING(@MenuNo, 8, 1)) + LOWER(SUBSTRING(@MenuNo, 9, 20));
     SET @Index = 1;
     WHILE @Index <= LEN(@Rights)
@@ -1986,7 +1867,6 @@ BEGIN
             VALUES (@MenuId, @RightId, @PermissionCode, NULL, N'BS权限码映射');
         SET @Index = @Index + 1;
     END
-
     IF EXISTS (SELECT 1 FROM dbo.ST_RoleInfo WHERE Role_No = 'Administrators')
     BEGIN
         IF EXISTS (SELECT 1 FROM dbo.ST_RoleRight WHERE Role_No = 'Administrators' AND Menu_ID = @MenuId)
@@ -1996,13 +1876,11 @@ BEGIN
             INSERT INTO dbo.ST_RoleRight (Role_No, Menu_ID, Right_Values)
             VALUES ('Administrators', @MenuId, @Rights);
     END
-
     FETCH NEXT FROM menu_cursor INTO @MenuId, @MenuNo, @MenuName, @FormName, @MenuIndex, @Rights;
 END
 CLOSE menu_cursor;
 DEALLOCATE menu_cursor;
 GO
-
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Permission.Version')
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
     VALUES ('Permission.Version', '1', N'权限版本，授权变更后自增');
@@ -2010,13 +1888,11 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Schema.Version
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
     VALUES ('Schema.Version', '1', N'BS结构版本');
 GO
-
 /* =====================================================================================
    13. 系统配置与安全审计（对应《系统配置与安全审计详细设计文档》第十三章）
    原则：只增不删；新增对象一律 BS_ 前缀；新增列可空或带默认值；脚本可重复执行。
    ===================================================================================== */
 GO
-
 /*---------- 13.1 ST_BlackPerson 新增审计列（可空，对 CS 透明） ----------*/
 IF COL_LENGTH('dbo.ST_BlackPerson', 'BS_User_No') IS NULL
     ALTER TABLE dbo.ST_BlackPerson ADD BS_User_No VARCHAR(20) NULL;
@@ -2027,7 +1903,6 @@ IF COL_LENGTH('dbo.ST_BlackPerson', 'BS_Release_User') IS NULL
 IF COL_LENGTH('dbo.ST_BlackPerson', 'BS_Release_Time') IS NULL
     ALTER TABLE dbo.ST_BlackPerson ADD BS_Release_Time DATETIME NULL;
 GO
-
 /*---------- 13.2 新增表 ----------*/
 IF OBJECT_ID('dbo.BS_ParamMeta', 'U') IS NULL
 CREATE TABLE dbo.BS_ParamMeta (
@@ -2050,7 +1925,6 @@ CREATE TABLE dbo.BS_ParamMeta (
     CONSTRAINT UQ_BS_ParamMeta UNIQUE (Scope, Param_Code)
 );
 GO
-
 /* BS_ParamMeta.Param_Code 扩容到 40：Backup.Path.Whitelist 等点分长编码超过 20 字符。
    新库建表时已是 VARCHAR(40)，此段仅对历史库生效。
    用固定约束名 UQ_BS_ParamMeta（建表时定义），不用动态 SQL/QUOTENAME——
@@ -2068,7 +1942,6 @@ BEGIN
     ALTER TABLE dbo.BS_ParamMeta ADD CONSTRAINT UQ_BS_ParamMeta UNIQUE (Scope, Param_Code);
 END
 GO
-
 IF OBJECT_ID('dbo.BS_ParamBackup', 'U') IS NULL
 CREATE TABLE dbo.BS_ParamBackup (
     Backup_ID     INT IDENTITY NOT NULL,
@@ -2083,7 +1956,6 @@ CREATE TABLE dbo.BS_ParamBackup (
     CONSTRAINT PK_BS_ParamBackup PRIMARY KEY CLUSTERED (Backup_ID)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_IntegrationEndpoint', 'U') IS NULL
 CREATE TABLE dbo.BS_IntegrationEndpoint (
     ID_KEY              INT IDENTITY NOT NULL,
@@ -2108,7 +1980,6 @@ CREATE TABLE dbo.BS_IntegrationEndpoint (
     CONSTRAINT UQ_BS_IntegrationEndpoint UNIQUE (Endpoint_Code)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_IntegrationSecretHistory', 'U') IS NULL
 CREATE TABLE dbo.BS_IntegrationSecretHistory (
     ID_KEY        INT IDENTITY NOT NULL,
@@ -2120,7 +1991,6 @@ CREATE TABLE dbo.BS_IntegrationSecretHistory (
     CONSTRAINT PK_BS_IntegrationSecretHistory PRIMARY KEY CLUSTERED (ID_KEY)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_SyncTask', 'U') IS NULL
 CREATE TABLE dbo.BS_SyncTask (
     Task_ID       INT IDENTITY NOT NULL,
@@ -2143,7 +2013,6 @@ CREATE TABLE dbo.BS_SyncTask (
     CONSTRAINT UQ_BS_SyncTask UNIQUE (Task_Code)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_SyncLog', 'U') IS NULL
 CREATE TABLE dbo.BS_SyncLog (
     ID_KEY        BIGINT IDENTITY NOT NULL,
@@ -2164,7 +2033,6 @@ CREATE TABLE dbo.BS_SyncLog (
     CONSTRAINT PK_BS_SyncLog PRIMARY KEY CLUSTERED (ID_KEY)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_MaintJob', 'U') IS NULL
 CREATE TABLE dbo.BS_MaintJob (
     Job_ID        INT IDENTITY NOT NULL,
@@ -2183,7 +2051,6 @@ CREATE TABLE dbo.BS_MaintJob (
     CONSTRAINT PK_BS_MaintJob PRIMARY KEY CLUSTERED (Job_ID)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_MaintLog', 'U') IS NULL
 CREATE TABLE dbo.BS_MaintLog (
     ID_KEY   BIGINT IDENTITY NOT NULL,
@@ -2195,7 +2062,6 @@ CREATE TABLE dbo.BS_MaintLog (
     CONSTRAINT PK_BS_MaintLog PRIMARY KEY CLUSTERED (ID_KEY)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_LogPolicy', 'U') IS NULL
 CREATE TABLE dbo.BS_LogPolicy (
     Policy_ID         INT IDENTITY NOT NULL,
@@ -2209,7 +2075,6 @@ CREATE TABLE dbo.BS_LogPolicy (
     CONSTRAINT UQ_BS_LogPolicy UNIQUE (Log_Type)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_OperLogArchive', 'U') IS NULL
 CREATE TABLE dbo.BS_OperLogArchive (
     ID_KEY       BIGINT NOT NULL,
@@ -2231,7 +2096,6 @@ CREATE TABLE dbo.BS_OperLogArchive (
     CONSTRAINT PK_BS_OperLogArchive PRIMARY KEY CLUSTERED (ID_KEY, Archive_Time)
 );
 GO
-
 IF OBJECT_ID('dbo.BS_LoginLogArchive', 'U') IS NULL
 CREATE TABLE dbo.BS_LoginLogArchive (
     ID_KEY       BIGINT NOT NULL,
@@ -2248,7 +2112,6 @@ CREATE TABLE dbo.BS_LoginLogArchive (
     CONSTRAINT PK_BS_LoginLogArchive PRIMARY KEY CLUSTERED (ID_KEY, Archive_Time)
 );
 GO
-
 /*---------- 13.3 索引补充（全部 IX_BS_ 前缀，避免与 CS 索引重名） ----------*/
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_ST_SysParam_Code')
     CREATE INDEX IX_BS_ST_SysParam_Code ON dbo.ST_SysParam (Param_Code);
@@ -2307,7 +2170,6 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_LoginLog_Time')
     CREATE INDEX IX_BS_LoginLog_Time ON dbo.BS_LoginLog (Login_Time DESC, Result);
 GO
-
 /*---------- 13.4 参数元数据种子（第四章 ST 作用域参数） ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'SettleDate')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Default_Value, Group_Name, Remark)
@@ -2371,8 +2233,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'BS' AND Param_Code 
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Default_Value, Group_Name, Remark)
     VALUES ('BS', 'Backup.Path.Whitelist', N'备份路径白名单', 'string', 'D:\Backup;E:\Backup;C:\Backup;\\', N'备份', N'分号分隔的路径前缀，备份目标必须命中其一；留空则回退系统临时目录');
 GO
-
-
 /*===========================================================================
  13.4b 参数元数据补充登记（系统参数分组与名称，2026-11-18）
  原则：只动 BS_ParamMeta（BS 自有表），不改任何 CS 物理表的 Param_Name。
@@ -2381,25 +2241,20 @@ GO
  说明：Param_Options 支持「值=标签」格式，前端按等号拆分显示中文标签，
        无等号时按裸值显示，保持对既有 0;1;2;3 的兼容。
 ===========================================================================*/
-
 /*---------- 一、新增参数元数据：ST 作用域 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'CORP_NAME')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
     VALUES ('ST', 'CORP_NAME', N'公司名称', 'string', N'基础', N'实际存储于 ST_SysParam，由 XG 初始化脚本写入');
-
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'LastBackupFileDir')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
     VALUES ('ST', 'LastBackupFileDir', N'上次备份备份数据库时的路径', 'string', N'结算与清理', N'标准脚本未预置，如现场库无此编码仅显示不保存');
-
 /*---------- 二、新增参数元数据：DC 订餐作用域（物理表 ST_SysParam，前缀 DC.） ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'DC' AND Param_Code = 'DC.Solution')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('DC', 'DC.Solution', N'订餐模式', 'enum', N'0=消费扣款;1=订餐扣款', '0', N'订餐', N'CS 默认 0');
-
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'DC' AND Param_Code = 'DC.IsUseMOCAsMDC')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('DC', 'DC.IsUseMOCAsMDC', N'实时通讯下，用普通IC卡消费机作为订餐机', 'bool', N'0;1', '0', N'订餐', N'CS 默认 0');
-
 /*---------- 三、新增参数元数据：MJ 门禁作用域（均在 MJ_SysParam 中已核实） ----------*/
 -- 门禁数据清理
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'ABNORM_DAYS')
@@ -2420,7 +2275,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code 
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'NORMAL_DAYS')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'NORMAL_DAYS', N'正常刷卡保留天数', 'int', '7', N'门禁数据清理', NULL);
-
 -- 门禁服务器
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'ACSPORT')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Default_Value, Group_Name, Remark)
@@ -2428,7 +2282,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code 
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'ACSSERVER')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'ACSSERVER', N'门禁服务器地址', 'string', '127.0.0.1', N'门禁服务器', NULL);
-
 -- 门禁参数
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'DVSPhotoStoreDir')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
@@ -2448,7 +2301,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code 
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'PHOTO_DOOROUT')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'PHOTO_DOOROUT', N'出门是否显示照片', 'bool', N'0;1', '1', N'门禁参数', NULL);
-
 /*---------- 四、不登记的编码（已核对 CS 4.2.1 脚本，避免页面显示但保存报 40903） ----------
   Is_APB / Is_HiddenBack / CANOFFLINE：在 MJ_ExtendFunc 或 ST_MenuInfo 中，属功能开关/菜单，非 MJ_SysParam 参数。
   CABINET_URL / HasSencondPrice / IDCardLen / IsCheckCodeOnNew / gIsNoUseSmall /
@@ -2458,7 +2310,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code 
   分组「未分组」保留不变，代表尚未登记元数据，与「其它」语义不同。
 ===========================================================================*/
 GO
-
 /*===========================================================================
  13.4c 参数元数据补充登记（26 条复核，2026-11-18）
  原则：只动 BS_ParamMeta，全部 IF NOT EXISTS 插入，不含 UPDATE。
@@ -2466,38 +2317,31 @@ GO
        元数据只补名称/分组/类型。标准脚本未预置的编码，现场库有才显示，
        现场库无则不会出现，登记无副作用。
 ===========================================================================*/
-
 /*---------- 一、公共与卡务（ST，物理表 ST_SysParam） ----------*/
 -- 智能柜系统首页
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'CABINET_URL')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
     VALUES ('ST', 'CABINET_URL', N'智能柜系统首页', 'string', N'基础', N'标准脚本未预置，现场库有此编码时才显示');
-
 -- 是否有二次单价
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'HasSencondPrice')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('ST', 'HasSencondPrice', N'是否有二次单价', 'bool', N'0;1', '0', N'消费', N'标准脚本未预置，现场库有此编码时才显示');
-
 -- ID 读卡位数
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'IDCardLen')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Default_Value, Group_Name, Remark)
     VALUES ('ST', 'IDCardLen', N'ID读卡位数', 'int', '18', N'卡务', N'标准脚本未预置，现场库有此编码时才显示');
-
 -- 发新卡时是否检查公司加密值
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'IsCheckCodeOnNew')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('ST', 'IsCheckCodeOnNew', N'发新卡时是否检查公司加密值', 'bool', N'0;1', '0', N'卡务', N'标准脚本未预置，现场库有此编码时才显示');
-
 -- 是否不采用小金额扇区
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'gIsNoUseSmall')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('ST', 'gIsNoUseSmall', N'是否不采用小金额扇区(旧编码)', 'bool', N'0;1', '0', N'卡务', N'历史误登记：CS 真实编码为 IsNoUseSmall，此项仅现场库存在旧编码时才显示');
-
 -- 是否写入人员姓名到 IC 卡中
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'gIsWritePersonName')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('ST', 'gIsWritePersonName', N'是否写入人员姓名到IC卡中(旧编码)', 'bool', N'0;1', '0', N'卡务', N'历史误登记：CS 真实编码为 IsWritePersonName，此项仅现场库存在旧编码时才显示');
-
 /*---------- 二、单位与客服信息（ST，与 CORP_NAME 同组，解决分组割裂） ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'SYS.ServicePhone')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
@@ -2508,33 +2352,27 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code 
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'SYS.ServiceWindow')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
     VALUES ('ST', 'SYS.ServiceWindow', N'客服窗口', 'string', N'基础', N'与 CORP_NAME 同组；标准脚本未预置');
-
 /*---------- 三、门禁参数（MJ，物理表 MJ_SysParam） ----------*/
 -- 是否门禁一体机
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'CtrlExt')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'CtrlExt', N'是否门禁一体机', 'bool', N'0;1', '0', N'门禁参数', N'标准脚本未预置，现场库有此编码时才显示');
-
 -- 防尾随（CS MJ_SysParam 原名「防尾随」，默认 1）
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'Is_APB')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'Is_APB', N'是否启用防尾随', 'bool', N'0;1', '1', N'门禁参数', N'CS MJ_SysParam 已有此编码（另在 MJ_ExtendFunc 有同名开关）');
-
 -- 防潜回（CS MJ_SysParam 原名「防潜回」，默认 1）
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'Is_HiddenBack')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'Is_HiddenBack', N'是否启用防潜回', 'bool', N'0;1', '1', N'门禁参数', N'CS MJ_SysParam 已有此编码');
-
 -- 脱机时是否允许开门
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'CANOFFLINE')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('MJ', 'CANOFFLINE', N'脱机时是否允许开门', 'bool', N'0;1', '0', N'门禁参数', N'标准脚本未预置，现场库有此编码时才显示');
-
 -- 照片存储路径
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code = 'PICSAVEPATH')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Group_Name, Remark)
     VALUES ('MJ', 'PICSAVEPATH', N'照片存储路径', 'string', N'门禁参数', N'标准脚本未预置，现场库有此编码时才显示');
-
 /*---------- 四、子系统注册码（*_CODE）：由后端按前缀动态命名，不逐条登记 ----------
   后端 ParamsController.Merge / BsParamsController.Merge 增加兜底规则：
   Param_Code 以 _CODE 结尾且无元数据时，名称显示为「<子系统中文名>注册码」，
@@ -2542,9 +2380,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'MJ' AND Param_Code 
   这样现场库新增子系统注册码时无需改种子数据。
 ===========================================================================*/
 GO
-
-
-
 /*---------- 13.4d 卡务类参数补充登记（CS 源码确认真实编码） ----------*/
 /* IsNoUseSmall/IsWritePersonName/IsShowTakeAll 均为 ST_SysParam 中 Param_Code，
    源码 udmST.pas、uWriteCard.pas、uTakeFund.pas 通过 Param_Code 读取，归卡务组。 */
@@ -2557,7 +2392,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code 
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_ParamMeta WHERE Scope = 'ST' AND Param_Code = 'IsShowTakeAll')
     INSERT INTO dbo.BS_ParamMeta (Scope, Param_Code, Param_Name, Param_Type, Param_Options, Default_Value, Group_Name, Remark)
     VALUES ('ST', 'IsShowTakeAll', N'是否显示全部取款', 'bool', '0;1', '0', N'卡务', N'CS uTakeFund.pas：IsShowTakeAll=1 时显示取款全部按钮');
-
 /*---------- 13.5 集成端点、同步任务、日志策略种子 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_IntegrationEndpoint WHERE Endpoint_Code = 'DB_MAIN')
     INSERT INTO dbo.BS_IntegrationEndpoint (Endpoint_Code, Endpoint_Name, Endpoint_Type, Auth_Mode, Sort_No)
@@ -2590,7 +2424,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_IntegrationEndpoint WHERE Endpoint_Code = 'S
     INSERT INTO dbo.BS_IntegrationEndpoint (Endpoint_Code, Endpoint_Name, Endpoint_Type, Auth_Mode, Sort_No)
     VALUES ('ST_API', N'对外标准接口', 'http', 'apikey', 10);
 GO
-
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_SyncTask WHERE Task_Code = 'PERSON_NAME_DOWN')
     INSERT INTO dbo.BS_SyncTask (Task_Code, Task_Name, Task_Type, Endpoint_Code, Direction, Batch_Size)
     VALUES ('PERSON_NAME_DOWN', N'人员名单下发', 'person', 'MOC_API', 'down', 200);
@@ -2622,14 +2455,12 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_SyncTask WHERE Task_Code = 'LOG_ARCHIVE')
     INSERT INTO dbo.BS_SyncTask (Task_Code, Task_Name, Task_Type, Endpoint_Code, Direction, Batch_Size)
     VALUES ('LOG_ARCHIVE', N'日志归档', 'system', 'DB_MAIN', 'up', 500);
 GO
-
 -- 迁移：历史库的 LOG_ARCHIVE 未绑定端点，补挂到 DB_MAIN，使其能在"接口与集成"页显示并执行。
 -- 仅补 Endpoint_Code IS NULL 的记录，不覆盖现场已绑定的值；可反复执行。
 UPDATE dbo.BS_SyncTask
    SET Endpoint_Code = 'DB_MAIN', Update_Time = GETDATE()
  WHERE Task_Code = 'LOG_ARCHIVE' AND Endpoint_Code IS NULL;
 GO
-
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_LogPolicy WHERE Log_Type = 'OPER')
     INSERT INTO dbo.BS_LogPolicy (Log_Type, Retain_Days, Archive_Enabled) VALUES ('OPER', 1095, 1);
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_LogPolicy WHERE Log_Type = 'LOGIN')
@@ -2639,7 +2470,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_LogPolicy WHERE Log_Type = 'SYNC')
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_LogPolicy WHERE Log_Type = 'SYSTEM')
     INSERT INTO dbo.BS_LogPolicy (Log_Type, Retain_Days, Archive_Enabled) VALUES ('SYSTEM', 365, 1);
 GO
-
 /*---------- 13.6 菜单、权限位、权限码映射 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = 900910)
     INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
@@ -2648,7 +2478,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = 900920)
     INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
     VALUES (900920, 'BS', 'BS_SECAUDIT', N'安全审计', 9009, 1, NULL, 11);
 GO
-
 DECLARE @Pages TABLE (
     Menu_ID    INT NOT NULL,
     Menu_No    VARCHAR(20) NOT NULL,
@@ -2667,7 +2496,6 @@ INSERT INTO @Pages (Menu_ID, Menu_No, Menu_Name, Form_Name, Parent_ID, Menu_Inde
     (900922, 'BS_LOG_LOGIN',       N'登录日志',   '/system/log/login',   900920, 2),
     (900923, 'BS_LOG_OPER',        N'操作审计',   '/system/log/oper',    900920, 3),
     (900924, 'BS_LOG_SYNC',        N'同步日志',   '/system/log/sync',    900920, 4);
-
 DECLARE @PageRights TABLE (
     Menu_ID         INT NOT NULL,
     Right_ID        CHAR(1) NOT NULL,
@@ -2710,11 +2538,9 @@ INSERT INTO @PageRights (Menu_ID, Right_ID, Right_Name, Permission_Code, Sort_No
     (900924, '0', N'查看',     'system:log:sync',          1),
     (900924, '4', N'导出',     'system:log:sync:export',   2),
     (900924, '5', N'重试',     'system:log:sync:retry',    3);
-
 DECLARE @MenuId INT, @MenuNo VARCHAR(20), @MenuName NVARCHAR(20), @FormName VARCHAR(50), @Parent INT, @MenuIndex TINYINT;
 DECLARE @RightId CHAR(1), @RightName NVARCHAR(20), @Code VARCHAR(64);
 DECLARE @Rights VARCHAR(20);
-
 DECLARE page_cursor CURSOR LOCAL FAST_FORWARD FOR
     SELECT Menu_ID, Menu_No, Menu_Name, Form_Name, Parent_ID, Menu_Index FROM @Pages ORDER BY Menu_ID;
 OPEN page_cursor;
@@ -2724,18 +2550,15 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = @MenuId)
         INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
         VALUES (@MenuId, 'BS', @MenuNo, @MenuName, @Parent, 1, @FormName, @MenuIndex);
-
     SELECT @Rights = STUFF((
         SELECT ',' + Right_ID FROM @PageRights WHERE Menu_ID = @MenuId ORDER BY Right_ID FOR XML PATH('')
     ), 1, 1, '');
     SET @Rights = REPLACE(ISNULL(@Rights, ''), ',', '');
-
     IF NOT EXISTS (SELECT 1 FROM dbo.ST_RightInfo WHERE Menu_ID = @MenuId)
         INSERT INTO dbo.ST_RightInfo (Menu_ID, Form_Name, Right_Values, Remark)
         VALUES (@MenuId, @MenuNo, @Rights, N'BS系统配置与安全审计权限位');
     ELSE
         UPDATE dbo.ST_RightInfo SET Right_Values = @Rights WHERE Menu_ID = @MenuId;
-
     DECLARE right_cursor CURSOR LOCAL FAST_FORWARD FOR
         SELECT Right_ID, Right_Name, Permission_Code FROM @PageRights WHERE Menu_ID = @MenuId ORDER BY Sort_No;
     OPEN right_cursor;
@@ -2752,7 +2575,6 @@ BEGIN
     END
     CLOSE right_cursor;
     DEALLOCATE right_cursor;
-
     IF EXISTS (SELECT 1 FROM dbo.ST_RoleInfo WHERE Role_No = 'Administrators')
     BEGIN
         IF EXISTS (SELECT 1 FROM dbo.ST_RoleRight WHERE Role_No = 'Administrators' AND Menu_ID = @MenuId)
@@ -2762,13 +2584,11 @@ BEGIN
             INSERT INTO dbo.ST_RoleRight (Role_No, Menu_ID, Right_Values)
             VALUES ('Administrators', @MenuId, @Rights);
     END
-
     FETCH NEXT FROM page_cursor INTO @MenuId, @MenuNo, @MenuName, @FormName, @Parent, @MenuIndex;
 END
 CLOSE page_cursor;
 DEALLOCATE page_cursor;
 GO
-
 /*---------- 13.7 运行配置初始化 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Config.Version')
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
@@ -2786,13 +2606,11 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Config.CipherK
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
     VALUES ('Config.CipherKey', '', N'集成密钥加密材料（Base64，优先取环境变量 BS_CONFIG_KEY）');
 GO
-
 /*=====================================================================
   14. 卡务中心-人员与组织：扩展表、索引、菜单与权限（可重复执行）
   依据《人脸通BS系统-卡务中心-人员与组织详细设计文档》第九章
   原则：只增不删，主数据仍写 CS 既有表，扩展信息写 BS_ 表
 =====================================================================*/
-
 /*---------- 14.1 新增表 ----------*/
 IF OBJECT_ID('dbo.BS_PersonExt', 'U') IS NULL
 BEGIN
@@ -2812,12 +2630,10 @@ BEGIN
     )
 END
 GO
-
 /* 驳回原因：老库补列，可重复执行 */
 IF COL_LENGTH('dbo.BS_PersonExt', 'BS_Photo_Review_Reason') IS NULL
     ALTER TABLE dbo.BS_PersonExt ADD BS_Photo_Review_Reason NVARCHAR(200) NULL;
 GO
-
 IF OBJECT_ID('dbo.BS_PhotoHistory', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_PhotoHistory (
@@ -2832,7 +2648,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_ImportJob', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_ImportJob (
@@ -2855,7 +2670,6 @@ BEGIN
     )
 END
 GO
-
 IF OBJECT_ID('dbo.BS_ImportRow', 'U') IS NULL
 BEGIN
     CREATE TABLE dbo.BS_ImportRow (
@@ -2876,7 +2690,6 @@ BEGIN
     )
 END
 GO
-
 /*---------- 14.2 索引补充 ----------*/
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_ST_Person_Dept' AND object_id = OBJECT_ID('ST_Person'))
     CREATE INDEX IX_BS_ST_Person_Dept ON dbo.ST_Person (Dept_ID, Is_Del)
@@ -2896,13 +2709,11 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_ImportRow_Job' AND 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_PersonExt_Face' AND object_id = OBJECT_ID('BS_PersonExt'))
     CREATE INDEX IX_BS_PersonExt_Face ON dbo.BS_PersonExt (BS_Face_Status);
 GO
-
 /*---------- 14.3 卡务中心菜单 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo WHERE Menu_ID = 9001)
     INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
     VALUES (9001, 'BS', 'BS_CARD', N'卡务中心', 9000, 1, NULL, 10);
 GO
-
 DECLARE @CardPages TABLE (
     Menu_ID INT NOT NULL,
     Menu_No VARCHAR(20) NOT NULL,
@@ -2916,13 +2727,11 @@ INSERT INTO @CardPages (Menu_ID, Menu_No, Menu_Name, Form_Name, Menu_Index) VALU
     (910103, 'BS_CARD_CODE',   N'编码管理',      '/card/code',   3),
     (910104, 'BS_CARD_FACE',   N'人脸照片库',    '/card/face',   4),
     (910105, 'BS_CARD_IMPORT', N'人员导入导出',  '/card/import', 5);
-
 INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
 SELECT p.Menu_ID, 'BS', p.Menu_No, p.Menu_Name, 9001, 1, p.Form_Name, p.Menu_Index
   FROM @CardPages p
  WHERE NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo m WHERE m.Menu_ID = p.Menu_ID);
 GO
-
 /*---------- 14.4 权限位与权限码映射 ----------*/
 DECLARE @CardRights TABLE (
     Menu_ID INT NOT NULL,
@@ -2959,10 +2768,8 @@ INSERT INTO @CardRights (Menu_ID, Right_ID, Right_Name, Permission_Code, Sort_No
     (910105, '2', N'导出',     'card:import:export',       3),
     (910105, '3', N'下载模板', 'card:import:template',     4),
     (910105, '4', N'失败重试', 'card:import:retry',        5);
-
 DECLARE @MenuId INT, @MenuNo VARCHAR(20), @Rights VARCHAR(20);
 DECLARE @RightId CHAR(1), @RightName NVARCHAR(20), @Code VARCHAR(64);
-
 DECLARE right_cursor CURSOR LOCAL FAST_FORWARD FOR
     SELECT Menu_ID, Right_ID, Right_Name, Permission_Code FROM @CardRights ORDER BY Menu_ID, Sort_No;
 OPEN right_cursor;
@@ -2970,23 +2777,19 @@ FETCH NEXT FROM right_cursor INTO @MenuId, @RightId, @RightName, @Code;
 WHILE @@FETCH_STATUS = 0
 BEGIN
     SELECT @MenuNo = Menu_No FROM dbo.ST_MenuInfo WHERE Menu_ID = @MenuId;
-
     IF @MenuNo IS NOT NULL
     BEGIN
         IF NOT EXISTS (SELECT 1 FROM dbo.ST_RightValue WHERE Right_ID = @RightId AND Form_Name = @MenuNo)
             INSERT INTO dbo.ST_RightValue (Right_ID, Form_Name, Right_Name)
             VALUES (@RightId, @MenuNo, @RightName);
-
         IF NOT EXISTS (SELECT 1 FROM dbo.BS_RightCodeMap WHERE Menu_ID = @MenuId AND Right_ID = @RightId)
             INSERT INTO dbo.BS_RightCodeMap (Menu_ID, Right_ID, Permission_Code, Api_Route, Remark)
             VALUES (@MenuId, @RightId, @Code, NULL, N'BS卡务中心人员与组织权限码');
     END
-
     FETCH NEXT FROM right_cursor INTO @MenuId, @RightId, @RightName, @Code;
 END
 CLOSE right_cursor;
 DEALLOCATE right_cursor;
-
 /* 汇总每个菜单的权限位字符串 */
 UPDATE ri
    SET ri.Right_Values = x.Rights
@@ -3000,7 +2803,6 @@ UPDATE ri
           FROM @CardRights c
          GROUP BY c.Menu_ID
        ) x ON x.Menu_ID = ri.Menu_ID;
-
 INSERT INTO dbo.ST_RightInfo (Menu_ID, Form_Name, Right_Values, Remark)
 SELECT x.Menu_ID, m.Menu_No, x.Rights, N'BS卡务中心人员与组织权限位'
   FROM (
@@ -3014,7 +2816,6 @@ SELECT x.Menu_ID, m.Menu_No, x.Rights, N'BS卡务中心人员与组织权限位'
        ) x
   JOIN dbo.ST_MenuInfo m ON m.Menu_ID = x.Menu_ID
  WHERE NOT EXISTS (SELECT 1 FROM dbo.ST_RightInfo ri WHERE ri.Menu_ID = x.Menu_ID);
-
 /* 管理员角色默认拥有全部卡务权限位 */
 UPDATE rr
    SET rr.Right_Values = ri.Right_Values
@@ -3023,14 +2824,12 @@ UPDATE rr
  WHERE rr.Role_No = 'Administrators'
    AND ri.Menu_ID IN (9001, 910101, 910102, 910103, 910104, 910105)
    AND ISNULL(rr.Right_Values, '') <> ri.Right_Values;
-
 INSERT INTO dbo.ST_RoleRight (Role_No, Menu_ID, Right_Values)
 SELECT 'Administrators', ri.Menu_ID, ri.Right_Values
   FROM dbo.ST_RightInfo ri
  WHERE ri.Menu_ID IN (9001, 910101, 910102, 910103, 910104, 910105)
    AND NOT EXISTS (SELECT 1 FROM dbo.ST_RoleRight rr WHERE rr.Role_No = 'Administrators' AND rr.Menu_ID = ri.Menu_ID);
 GO
-
 /*---------- 14.5 配置项 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'PersonNo.DefaultPrefix')
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
@@ -3048,7 +2847,6 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Face.ImportZip
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
     VALUES ('Face.ImportZipLimitMb', '100', N'照片批量导入 ZIP 包大小上限（MB）');
 GO
-
 /*==============================================================================
   第 15 节  卡务中心 - 账户与卡
   依据《人脸通BS系统-卡务中心-账户与卡详细设计文档》
@@ -3057,7 +2855,6 @@ GO
   - 本模块只新增 BS_CardExt（扩展状态）与 BS_CardLog（动作审计）两张表
   - 脚本幂等，可重复执行
 ==============================================================================*/
-
 /*---------- 15.1 新增表 ----------*/
 IF OBJECT_ID('dbo.BS_CardExt', 'U') IS NULL
     CREATE TABLE dbo.BS_CardExt (
@@ -3078,7 +2875,6 @@ IF OBJECT_ID('dbo.BS_CardExt', 'U') IS NULL
         CONSTRAINT PK_BS_CardExt PRIMARY KEY CLUSTERED (Person_ID ASC)
     );
 GO
-
 IF OBJECT_ID('dbo.BS_CardLog', 'U') IS NULL
     CREATE TABLE dbo.BS_CardLog (
         ID_KEY          BIGINT IDENTITY(1,1) NOT NULL,
@@ -3105,7 +2901,6 @@ IF OBJECT_ID('dbo.BS_CardLog', 'U') IS NULL
         CONSTRAINT PK_BS_CardLog PRIMARY KEY CLUSTERED (ID_KEY ASC)
     );
 GO
-
 /*---------- 15.2 索引补充 ----------*/
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_CardLog_Person' AND object_id = OBJECT_ID('dbo.BS_CardLog'))
     CREATE INDEX IX_BS_CardLog_Person ON dbo.BS_CardLog (Person_ID ASC, Op_Time DESC);
@@ -3118,7 +2913,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_CardLog_CardNo' AND
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_CardExt_CardNo' AND object_id = OBJECT_ID('dbo.BS_CardExt'))
     CREATE INDEX IX_BS_CardExt_CardNo ON dbo.BS_CardExt (Card_No);
 GO
-
 /* CS 既有表上的索引属于只增操作，不改变 CS 的读写语义 */
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_LockCard_Person_Date' AND object_id = OBJECT_ID('dbo.ST_LockCard'))
     CREATE INDEX IX_ST_LockCard_Person_Date ON dbo.ST_LockCard (Person_ID ASC, Lock_Date DESC);
@@ -3129,7 +2923,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_AlterCard_Person_Da
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_DeleteCard_Person_Date' AND object_id = OBJECT_ID('dbo.ST_DeleteCard'))
     CREATE INDEX IX_ST_DeleteCard_Person_Date ON dbo.ST_DeleteCard (Person_ID ASC, Del_Date DESC);
 GO
-
 /*---------- 15.3 卡务中心-账户与卡 菜单 ----------*/
 DECLARE @CardAcctPages TABLE (
     Menu_ID INT NOT NULL,
@@ -3147,13 +2940,11 @@ INSERT INTO @CardAcctPages (Menu_ID, Menu_No, Menu_Name, Form_Name, Menu_Index) 
     (910206, 'BS_CARD_LOSS',        N'卡挂失与解挂',   '/card/card-loss',    6),
     (910207, 'BS_CARD_IDIMPORT',    N'导入授权 ID 卡', '/card/card-import',  7),
     (910208, 'BS_CARD_PERSONAL',    N'个人账户',       '/card/personal',     8);
-
 INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
 SELECT p.Menu_ID, 'BS', p.Menu_No, p.Menu_Name, 9001, 1, p.Form_Name, p.Menu_Index
   FROM @CardAcctPages p
  WHERE NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo m WHERE m.Menu_ID = p.Menu_ID);
 GO
-
 /*---------- 15.4 权限位与权限码映射 ----------*/
 DECLARE @CardAcctRights TABLE (
     Menu_ID INT NOT NULL,
@@ -3188,10 +2979,8 @@ INSERT INTO @CardAcctRights (Menu_ID, Right_ID, Right_Name, Permission_Code, Sor
     (910208, '0', N'查看',     'card:personal:view',         1),
     (910208, '1', N'改密',     'card:personal:changePwd',    2),
     (910208, '2', N'导出',     'card:personal:export',       3);
-
 DECLARE @AcctMenuId INT, @AcctMenuNo VARCHAR(20);
 DECLARE @AcctRightId CHAR(1), @AcctRightName NVARCHAR(20), @AcctCode VARCHAR(64);
-
 DECLARE acct_right_cursor CURSOR LOCAL FAST_FORWARD FOR
     SELECT Menu_ID, Right_ID, Right_Name, Permission_Code FROM @CardAcctRights ORDER BY Menu_ID, Sort_No;
 OPEN acct_right_cursor;
@@ -3199,23 +2988,19 @@ FETCH NEXT FROM acct_right_cursor INTO @AcctMenuId, @AcctRightId, @AcctRightName
 WHILE @@FETCH_STATUS = 0
 BEGIN
     SELECT @AcctMenuNo = Menu_No FROM dbo.ST_MenuInfo WHERE Menu_ID = @AcctMenuId;
-
     IF @AcctMenuNo IS NOT NULL
     BEGIN
         IF NOT EXISTS (SELECT 1 FROM dbo.ST_RightValue WHERE Right_ID = @AcctRightId AND Form_Name = @AcctMenuNo)
             INSERT INTO dbo.ST_RightValue (Right_ID, Form_Name, Right_Name)
             VALUES (@AcctRightId, @AcctMenuNo, @AcctRightName);
-
         IF NOT EXISTS (SELECT 1 FROM dbo.BS_RightCodeMap WHERE Menu_ID = @AcctMenuId AND Right_ID = @AcctRightId)
             INSERT INTO dbo.BS_RightCodeMap (Menu_ID, Right_ID, Permission_Code, Api_Route, Remark)
             VALUES (@AcctMenuId, @AcctRightId, @AcctCode, NULL, N'BS卡务中心账户与卡权限码');
     END
-
     FETCH NEXT FROM acct_right_cursor INTO @AcctMenuId, @AcctRightId, @AcctRightName, @AcctCode;
 END
 CLOSE acct_right_cursor;
 DEALLOCATE acct_right_cursor;
-
 /* 汇总每个菜单的权限位字符串 */
 UPDATE ri
    SET ri.Right_Values = x.Rights
@@ -3229,7 +3014,6 @@ UPDATE ri
           FROM @CardAcctRights c
          GROUP BY c.Menu_ID
        ) x ON x.Menu_ID = ri.Menu_ID;
-
 INSERT INTO dbo.ST_RightInfo (Menu_ID, Form_Name, Right_Values, Remark)
 SELECT x.Menu_ID, m.Menu_No, x.Rights, N'BS卡务中心账户与卡权限位'
   FROM (
@@ -3243,7 +3027,6 @@ SELECT x.Menu_ID, m.Menu_No, x.Rights, N'BS卡务中心账户与卡权限位'
        ) x
   JOIN dbo.ST_MenuInfo m ON m.Menu_ID = x.Menu_ID
  WHERE NOT EXISTS (SELECT 1 FROM dbo.ST_RightInfo ri WHERE ri.Menu_ID = x.Menu_ID);
-
 /* 管理员角色默认拥有全部账户与卡权限位 */
 UPDATE rr
    SET rr.Right_Values = ri.Right_Values
@@ -3252,14 +3035,12 @@ UPDATE rr
  WHERE rr.Role_No = 'Administrators'
    AND ri.Menu_ID IN (910201, 910202, 910203, 910204, 910205, 910206, 910207, 910208)
    AND ISNULL(rr.Right_Values, '') <> ri.Right_Values;
-
 INSERT INTO dbo.ST_RoleRight (Role_No, Menu_ID, Right_Values)
 SELECT 'Administrators', ri.Menu_ID, ri.Right_Values
   FROM dbo.ST_RightInfo ri
  WHERE ri.Menu_ID IN (910201, 910202, 910203, 910204, 910205, 910206, 910207, 910208)
    AND NOT EXISTS (SELECT 1 FROM dbo.ST_RoleRight rr WHERE rr.Role_No = 'Administrators' AND rr.Menu_ID = ri.Menu_ID);
 GO
-
 /*---------- 15.5 配置项 ----------*/
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Open.SupplyRemark')
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
@@ -3306,4 +3087,286 @@ IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Freeze.Ba
 IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.IdCard.BatchDeleteLimit')
     INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
     VALUES ('Card.IdCard.BatchDeleteLimit', '100', N'授权 ID 卡批量删除单次上限（条）');
+GO
+/*==============================================================================
+  第 16 节  卡务中心 - 资金业务
+  依据《人脸通BS系统-卡务中心-资金业务详细设计文档》
+  - 只增不删：不修改、不重命名、不删除 CS 既有对象
+  - 资金权威数据仍写 ST_SupplyFund / ST_TakeFund / ST_TransferAccount /
+    ST_Subsidy / ST_SubsidyAccount / XF_Subsidy / XF_PayRecord 等 CS 表
+  - 本模块只新增 BS_FundLog（资金动作审计）、BS_SubsidyBatch（补贴批次）、
+    BS_SubsidyBatchItem（批次逐人明细）、BS_PayOrderNote（人工对账标记）四张表
+  - 脚本幂等，可重复执行
+==============================================================================*/
+/*---------- 16.1 新增表 ----------*/
+IF OBJECT_ID('dbo.BS_FundLog', 'U') IS NULL
+    CREATE TABLE dbo.BS_FundLog (
+        ID_KEY          BIGINT IDENTITY(1,1) NOT NULL,
+        Person_ID       INT           NOT NULL,
+        Card_No         VARCHAR(12)   NULL,
+        Op_Type         VARCHAR(20)   NOT NULL,
+        Amount          MONEY         NULL,
+        Before_Balance  MONEY         NULL,
+        After_Balance   MONEY         NULL,
+        Before_Small    MONEY         NULL,
+        After_Small     MONEY         NULL,
+        Before_Subsidy  MONEY         NULL,
+        After_Subsidy   MONEY         NULL,
+        Voucher_No      VARCHAR(30)   NULL,
+        Request_No      VARCHAR(40)   NULL,
+        Source          VARCHAR(20)   NULL,
+        Op_User         VARCHAR(20)   NOT NULL,
+        Op_Time         DATETIME      NOT NULL CONSTRAINT DF_BS_FundLog_Time DEFAULT (GETDATE()),
+        Client_IP       VARCHAR(50)   NULL,
+        Remark          VARCHAR(200)  NULL,
+        Ext1            VARCHAR(100)  NULL,
+        Ext2            VARCHAR(100)  NULL,
+        CONSTRAINT PK_BS_FundLog PRIMARY KEY CLUSTERED (ID_KEY ASC)
+    );
+GO
+IF OBJECT_ID('dbo.BS_SubsidyBatch', 'U') IS NULL
+    CREATE TABLE dbo.BS_SubsidyBatch (
+        Batch_No      VARCHAR(20)   NOT NULL,
+        Subsidy_Date  DATETIME      NOT NULL,
+        Amount        MONEY         NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Amount DEFAULT (0),
+        Data_Type     INT           NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Type DEFAULT (0),
+        Scope_Desc    VARCHAR(200)  NULL,
+        Person_Count  INT           NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Person DEFAULT (0),
+        Total_Amount  MONEY         NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Total DEFAULT (0),
+        Success_Count INT           NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Success DEFAULT (0),
+        Fail_Count    INT           NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Fail DEFAULT (0),
+        Status        VARCHAR(10)   NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Status DEFAULT ('DRAFT'),
+        Remark        VARCHAR(200)  NULL,
+        Create_User   VARCHAR(20)   NOT NULL,
+        Create_Time   DATETIME      NOT NULL CONSTRAINT DF_BS_SubsidyBatch_Create DEFAULT (GETDATE()),
+        Finish_Time   DATETIME      NULL,
+        CONSTRAINT PK_BS_SubsidyBatch PRIMARY KEY CLUSTERED (Batch_No ASC)
+    );
+GO
+IF OBJECT_ID('dbo.BS_SubsidyBatchItem', 'U') IS NULL
+    CREATE TABLE dbo.BS_SubsidyBatchItem (
+        Batch_No      VARCHAR(20)   NOT NULL,
+        Person_ID     INT           NOT NULL,
+        Card_No       VARCHAR(12)   NULL,
+        Amount        MONEY         NOT NULL CONSTRAINT DF_BS_SubsidyBatchItem_Amount DEFAULT (0),
+        Status        VARCHAR(10)   NOT NULL CONSTRAINT DF_BS_SubsidyBatchItem_Status DEFAULT ('PENDING'),
+        Error_Message VARCHAR(200)  NULL,
+        Op_Time       DATETIME      NULL,
+        CONSTRAINT PK_BS_SubsidyBatchItem PRIMARY KEY CLUSTERED (Batch_No ASC, Person_ID ASC)
+    );
+GO
+IF OBJECT_ID('dbo.BS_PayOrderNote', 'U') IS NULL
+    CREATE TABLE dbo.BS_PayOrderNote (
+        ID_KEY             BIGINT IDENTITY(1,1) NOT NULL,
+        OrderID            VARCHAR(30)  NOT NULL,
+        Pay_State_Snapshot INT          NOT NULL CONSTRAINT DF_BS_PayOrderNote_State DEFAULT (0),
+        Note_Type          VARCHAR(20)  NOT NULL,
+        Note_Text          VARCHAR(200) NULL,
+        Op_User            VARCHAR(20)  NOT NULL,
+        Op_Time            DATETIME     NOT NULL CONSTRAINT DF_BS_PayOrderNote_Time DEFAULT (GETDATE()),
+        Ext1               VARCHAR(100) NULL,
+        CONSTRAINT PK_BS_PayOrderNote PRIMARY KEY CLUSTERED (ID_KEY ASC)
+    );
+GO
+/*---------- 16.2 索引补充 ----------*/
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_FundLog_Person' AND object_id = OBJECT_ID('dbo.BS_FundLog'))
+    CREATE INDEX IX_BS_FundLog_Person ON dbo.BS_FundLog (Person_ID ASC, Op_Time DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_FundLog_Type' AND object_id = OBJECT_ID('dbo.BS_FundLog'))
+    CREATE INDEX IX_BS_FundLog_Type ON dbo.BS_FundLog (Op_Type ASC, Op_Time DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_FundLog_Request' AND object_id = OBJECT_ID('dbo.BS_FundLog'))
+    CREATE UNIQUE INDEX IX_BS_FundLog_Request ON dbo.BS_FundLog (Request_No) WHERE Request_No IS NOT NULL;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_FundLog_Voucher' AND object_id = OBJECT_ID('dbo.BS_FundLog'))
+    CREATE INDEX IX_BS_FundLog_Voucher ON dbo.BS_FundLog (Voucher_No);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_SubsidyBatch_Date' AND object_id = OBJECT_ID('dbo.BS_SubsidyBatch'))
+    CREATE INDEX IX_BS_SubsidyBatch_Date ON dbo.BS_SubsidyBatch (Subsidy_Date DESC, Status);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_SubsidyBatchItem_Person' AND object_id = OBJECT_ID('dbo.BS_SubsidyBatchItem'))
+    CREATE INDEX IX_BS_SubsidyBatchItem_Person ON dbo.BS_SubsidyBatchItem (Person_ID);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_BS_PayOrderNote_Order' AND object_id = OBJECT_ID('dbo.BS_PayOrderNote'))
+    CREATE INDEX IX_BS_PayOrderNote_Order ON dbo.BS_PayOrderNote (OrderID ASC, Op_Time DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_SupplyFund_Date' AND object_id = OBJECT_ID('dbo.ST_SupplyFund'))
+    CREATE INDEX IX_ST_SupplyFund_Date ON dbo.ST_SupplyFund (Supply_Date DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_TakeFund_Person_Date' AND object_id = OBJECT_ID('dbo.ST_TakeFund'))
+    CREATE INDEX IX_ST_TakeFund_Person_Date ON dbo.ST_TakeFund (Person_ID ASC, Take_Date DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_TransferAccount_Person_Date' AND object_id = OBJECT_ID('dbo.ST_TransferAccount'))
+    CREATE INDEX IX_ST_TransferAccount_Person_Date ON dbo.ST_TransferAccount (Person_ID ASC, Transfer_Date DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_ST_Subsidy_Person_Date' AND object_id = OBJECT_ID('dbo.ST_Subsidy'))
+    CREATE INDEX IX_ST_Subsidy_Person_Date ON dbo.ST_Subsidy (Person_ID ASC, Subsidy_Date DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_XF_PayRecord_State' AND object_id = OBJECT_ID('dbo.XF_PayRecord'))
+    CREATE INDEX IX_XF_PayRecord_State ON dbo.XF_PayRecord (Pay_state ASC, Consume_Time DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_XF_PayRecord_Order' AND object_id = OBJECT_ID('dbo.XF_PayRecord'))
+    CREATE INDEX IX_XF_PayRecord_Order ON dbo.XF_PayRecord (OrderID ASC);
+GO
+/*---------- 16.3 卡务中心-资金业务 菜单 ----------*/
+DECLARE @CardFundPages TABLE (
+    Menu_ID INT NOT NULL,
+    Menu_No VARCHAR(20) NOT NULL,
+    Menu_Name NVARCHAR(20) NOT NULL,
+    Form_Name VARCHAR(50) NOT NULL,
+    Menu_Index TINYINT NOT NULL
+);
+INSERT INTO @CardFundPages (Menu_ID, Menu_No, Menu_Name, Form_Name, Menu_Index) VALUES
+    (910301, 'BS_CARD_RECHARGE', N'充值存款',       '/card/recharge',     1),
+    (910302, 'BS_CARD_WITHDRAW', N'用户取款',       '/card/withdraw',     2),
+    (910303, 'BS_CARD_TRANSFER', N'小金额转账',     '/card/transfer',     3),
+    (910304, 'BS_CARD_SUBSIDY',  N'补贴发放',       '/card/subsidy',      4),
+    (910305, 'BS_CARD_CASHIER',  N'出纳授权',       '/card/cashier-auth', 5),
+    (910306, 'BS_CARD_PAYORDER', N'支付订单与日志', '/card/pay-order',    6);
+INSERT INTO dbo.ST_MenuInfo (Menu_ID, System_No, Menu_No, Menu_Name, Para_ID, Call_Mode, Form_Name, Menu_Index)
+SELECT p.Menu_ID, 'BS', p.Menu_No, p.Menu_Name, 9001, 1, p.Form_Name, p.Menu_Index
+  FROM @CardFundPages p
+ WHERE NOT EXISTS (SELECT 1 FROM dbo.ST_MenuInfo m WHERE m.Menu_ID = p.Menu_ID);
+GO
+/*---------- 16.4 权限位与权限码映射 ----------*/
+DECLARE @CardFundRights TABLE (
+    Menu_ID INT NOT NULL,
+    Right_ID CHAR(1) NOT NULL,
+    Right_Name NVARCHAR(20) NOT NULL,
+    Permission_Code VARCHAR(64) NOT NULL,
+    Sort_No TINYINT NOT NULL
+);
+INSERT INTO @CardFundRights (Menu_ID, Right_ID, Right_Name, Permission_Code, Sort_No) VALUES
+    (910301, '0', N'查看',     'card:recharge:view',      1),
+    (910301, '1', N'充值',     'card:recharge:deposit',   2),
+    (910302, '0', N'查看',     'card:withdraw:view',      1),
+    (910302, '1', N'取款',     'card:withdraw:withdraw',  2),
+    (910303, '0', N'查看',     'card:transfer:view',      1),
+    (910303, '1', N'转账',     'card:transfer:transfer',  2),
+    (910304, '0', N'查看',     'card:subsidy:view',       1),
+    (910304, '1', N'发放',     'card:subsidy:issue',      2),
+    (910304, '2', N'领取撤销', 'card:subsidy:collect',    3),
+    (910304, '3', N'补贴清理', 'card:subsidy:clear',      4),
+    (910305, '0', N'查看',     'card:cashierAuth:view',   1),
+    (910305, '1', N'授权',     'card:cashierAuth:assign', 2),
+    (910306, '0', N'查看',     'card:payOrder:view',      1),
+    (910306, '1', N'导出',     'card:payOrder:export',    2),
+    (910306, '2', N'对账标记', 'card:payOrder:note',      3);
+DECLARE @FundMenuId INT, @FundMenuNo VARCHAR(20);
+DECLARE @FundRightId CHAR(1), @FundRightName NVARCHAR(20), @FundCode VARCHAR(64);
+DECLARE fund_right_cursor CURSOR LOCAL FAST_FORWARD FOR
+    SELECT Menu_ID, Right_ID, Right_Name, Permission_Code FROM @CardFundRights ORDER BY Menu_ID, Sort_No;
+OPEN fund_right_cursor;
+FETCH NEXT FROM fund_right_cursor INTO @FundMenuId, @FundRightId, @FundRightName, @FundCode;
+WHILE @@FETCH_STATUS = 0
+BEGIN
+    SELECT @FundMenuNo = Menu_No FROM dbo.ST_MenuInfo WHERE Menu_ID = @FundMenuId;
+    IF @FundMenuNo IS NOT NULL
+    BEGIN
+        IF NOT EXISTS (SELECT 1 FROM dbo.ST_RightValue WHERE Right_ID = @FundRightId AND Form_Name = @FundMenuNo)
+            INSERT INTO dbo.ST_RightValue (Right_ID, Form_Name, Right_Name)
+            VALUES (@FundRightId, @FundMenuNo, @FundRightName);
+        IF NOT EXISTS (SELECT 1 FROM dbo.BS_RightCodeMap WHERE Menu_ID = @FundMenuId AND Right_ID = @FundRightId)
+            INSERT INTO dbo.BS_RightCodeMap (Menu_ID, Right_ID, Permission_Code, Api_Route, Remark)
+            VALUES (@FundMenuId, @FundRightId, @FundCode, NULL, N'BS卡务中心资金业务权限码');
+    END
+    FETCH NEXT FROM fund_right_cursor INTO @FundMenuId, @FundRightId, @FundRightName, @FundCode;
+END
+CLOSE fund_right_cursor;
+DEALLOCATE fund_right_cursor;
+/* 汇总每个菜单的权限位字符串 */
+UPDATE ri
+   SET ri.Right_Values = x.Rights
+  FROM dbo.ST_RightInfo ri
+  JOIN (
+        SELECT Menu_ID, STUFF((SELECT '' + r.Right_ID
+                                 FROM @CardFundRights r
+                                WHERE r.Menu_ID = c.Menu_ID
+                                ORDER BY r.Right_ID
+                                FOR XML PATH('')), 1, 0, '') AS Rights
+          FROM @CardFundRights c
+         GROUP BY c.Menu_ID
+       ) x ON x.Menu_ID = ri.Menu_ID;
+INSERT INTO dbo.ST_RightInfo (Menu_ID, Form_Name, Right_Values, Remark)
+SELECT x.Menu_ID, m.Menu_No, x.Rights, N'BS卡务中心资金业务权限位'
+  FROM (
+        SELECT Menu_ID, STUFF((SELECT '' + r.Right_ID
+                                 FROM @CardFundRights r
+                                WHERE r.Menu_ID = c.Menu_ID
+                                ORDER BY r.Right_ID
+                                FOR XML PATH('')), 1, 0, '') AS Rights
+          FROM @CardFundRights c
+         GROUP BY c.Menu_ID
+       ) x
+  JOIN dbo.ST_MenuInfo m ON m.Menu_ID = x.Menu_ID
+ WHERE NOT EXISTS (SELECT 1 FROM dbo.ST_RightInfo ri WHERE ri.Menu_ID = x.Menu_ID);
+/* 管理员角色默认拥有全部资金业务权限位 */
+UPDATE rr
+   SET rr.Right_Values = ri.Right_Values
+  FROM dbo.ST_RoleRight rr
+  JOIN dbo.ST_RightInfo ri ON ri.Menu_ID = rr.Menu_ID
+ WHERE rr.Role_No = 'Administrators'
+   AND ri.Menu_ID IN (910301, 910302, 910303, 910304, 910305, 910306)
+   AND ISNULL(rr.Right_Values, '') <> ri.Right_Values;
+INSERT INTO dbo.ST_RoleRight (Role_No, Menu_ID, Right_Values)
+SELECT 'Administrators', ri.Menu_ID, ri.Right_Values
+  FROM dbo.ST_RightInfo ri
+ WHERE ri.Menu_ID IN (910301, 910302, 910303, 910304, 910305, 910306)
+   AND NOT EXISTS (SELECT 1 FROM dbo.ST_RoleRight rr WHERE rr.Role_No = 'Administrators' AND rr.Menu_ID = ri.Menu_ID);
+GO
+/* 出纳授权沿用既有的 system:cashierAuth 接口，卡务中心使用 card 域权限码，
+   后端在两个权限码上任一命中即放行，此处补一条映射说明便于运维核对 */
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_RightCodeMap WHERE Menu_ID = 910305 AND Right_ID = '1')
+    INSERT INTO dbo.BS_RightCodeMap (Menu_ID, Right_ID, Permission_Code, Api_Route, Remark)
+    VALUES (910305, '1', 'card:cashierAuth:assign', 'PUT /api/system/cashier-auths/{userNo}', N'兼容 system:cashierAuth:assign');
+GO
+/*---------- 16.5 配置项 ----------*/
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.MaxAmount')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.MaxAmount', '50000', N'资金业务单笔上限（元）：充值、取款、转账共用，0 表示不限制');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.ShowTakeAll')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.ShowTakeAll', '0', N'取款页是否显示「取全部」：1 显示、0 隐藏；CS 同名参数为 IsShowTakeAll');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.RechargeRemark')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.RechargeRemark', N'窗口充值', N'充值流水 ST_SupplyFund.Remark 的默认文案');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.WithdrawRemark')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.WithdrawRemark', N'窗口取款', N'取款流水 ST_TakeFund.Remark 的默认文案');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.TransferRemark')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.TransferRemark', N'窗口转账', N'转账流水 ST_TransferAccount.Remark 的默认文案');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Transfer.CheckSmallMax')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Transfer.CheckSmallMax', '1', N'小金额转账是否校验小账户上限：1 校验（BS 默认，CS 不校验）、0 关闭');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.RequireCardWritten')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.RequireCardWritten', '1', N'IC 卡资金动作是否必须回传写卡成功标识：1 必须、0 允许未读卡直接记账');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.PwdMaxFail')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.PwdMaxFail', '5', N'资金业务卡密码连续失败锁定阈值，达到后锁定 Card.Fund.PwdLockMinutes 分钟');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Fund.PwdLockMinutes')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Fund.PwdLockMinutes', '10', N'资金业务卡密码失败锁定时长（分钟），仅影响 BS 操作');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Subsidy.BatchSize')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Subsidy.BatchSize', '500', N'补贴发放单批人数，超过时拆批提交');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Subsidy.MaxPersons')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Subsidy.MaxPersons', '500', N'单个补贴批次人数上限，超过时要求缩小范围');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.Subsidy.ClearConfirm')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.Subsidy.ClearConfirm', N'确认清理', N'补贴清理需输入的确认短语');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.PayOrder.ExportLimit')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.PayOrder.ExportLimit', '5000', N'支付订单单次导出上限（条）');
+IF NOT EXISTS (SELECT 1 FROM dbo.BS_SysConfig WHERE Config_Key = 'Card.PayOrder.RangeDays')
+    INSERT INTO dbo.BS_SysConfig (Config_Key, Config_Value, Remark)
+    VALUES ('Card.PayOrder.RangeDays', '31', N'支付订单查询允许的最长时间跨度（天）');
+GO
+/*---------- 16.6 数据字典登记（可选，对象不存在时跳过） ----------*/
+IF OBJECT_ID('dbo.ST_Dictionary', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.ST_Dictionary WHERE Table_Name = 'BS_FundLog')
+    INSERT INTO dbo.ST_Dictionary (Table_Name, Table_ChsName, Is_SysCol, Remark)
+    VALUES ('BS_FundLog', N'资金动作审计', 1, N'BS 卡务中心资金业务');
+IF OBJECT_ID('dbo.ST_Dictionary', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.ST_Dictionary WHERE Table_Name = 'BS_SubsidyBatch')
+    INSERT INTO dbo.ST_Dictionary (Table_Name, Table_ChsName, Is_SysCol, Remark)
+    VALUES ('BS_SubsidyBatch', N'补贴发放批次', 1, N'BS 卡务中心资金业务');
+IF OBJECT_ID('dbo.ST_Dictionary', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.ST_Dictionary WHERE Table_Name = 'BS_SubsidyBatchItem')
+    INSERT INTO dbo.ST_Dictionary (Table_Name, Table_ChsName, Is_SysCol, Remark)
+    VALUES ('BS_SubsidyBatchItem', N'补贴批次逐人明细', 1, N'BS 卡务中心资金业务');
+IF OBJECT_ID('dbo.ST_Dictionary', 'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM dbo.ST_Dictionary WHERE Table_Name = 'BS_PayOrderNote')
+    INSERT INTO dbo.ST_Dictionary (Table_Name, Table_ChsName, Is_SysCol, Remark)
+    VALUES ('BS_PayOrderNote', N'支付订单人工对账标记', 1, N'BS 卡务中心资金业务');
 GO
