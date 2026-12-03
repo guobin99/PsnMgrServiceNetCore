@@ -192,6 +192,39 @@ public class BS_LoginLog
     public string? Session_ID { get; set; }
 }
 
+/// <summary>
+/// BS 业务模块开关。只新增表，不对 CS 的 ST_SubSystem / ST_SubSysRight 做任何修改；
+/// Enabled 控制整个业务域是否在 BS 端显示并是否允许调用其接口。
+/// </summary>
+[Table("BS_Module")]
+public class BS_Module
+{
+    [Key]
+    [StringLength(32)]
+    public string Module_Key { get; set; } = null!;
+
+    [Required]
+    [StringLength(50)]
+    public string Module_Name { get; set; } = null!;
+
+    [StringLength(10)]
+    public string? Cs_System_No { get; set; }
+
+    public bool Enabled { get; set; }
+
+    public bool Is_Core { get; set; }
+
+    public int Sort_No { get; set; }
+
+    [StringLength(200)]
+    public string? Remark { get; set; }
+
+    [StringLength(20)]
+    public string? Update_User { get; set; }
+
+    public DateTime Update_Time { get; set; }
+}
+
 /// <summary>BS 运行配置与权限版本。</summary>
 [Table("BS_SysConfig")]
 public class BS_SysConfig
@@ -268,6 +301,7 @@ public partial class AppDbContext
     public virtual DbSet<BS_OperLog> BS_OperLogs { get; set; } = null!;
     public virtual DbSet<BS_LoginLog> BS_LoginLogs { get; set; } = null!;
     public virtual DbSet<BS_SysConfig> BS_SysConfigs { get; set; } = null!;
+    public virtual DbSet<BS_Module> BS_Modules { get; set; } = null!;
     public virtual DbSet<BS_PwdHistory> BS_PwdHistories { get; set; } = null!;
     public virtual DbSet<BS_AuthToken> BS_AuthTokens { get; set; } = null!;
 }

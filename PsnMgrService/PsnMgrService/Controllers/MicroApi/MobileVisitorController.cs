@@ -21,6 +21,7 @@ namespace PsnMgrService.Controllers.MicroApi;
 /// </summary>
 [ApiController]
 [Authorize]
+[RequireModule("visitor", "访客管理")]
 [Route("api/m/visitor")]
 public class MobileVisitorController : ControllerBase
 {

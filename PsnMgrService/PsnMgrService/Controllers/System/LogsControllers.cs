@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using PsnMgrService.Models;
@@ -17,7 +17,7 @@ public class SystemLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/system</summary>
     [HttpGet]
-    [RequirePermission("system:log:system")]
+    [RequirePermission("system:log:system", "card:log:view")]
     public IActionResult List(
         [FromQuery] DateTime? begin, [FromQuery] DateTime? end, [FromQuery] string? user,
         [FromQuery] string? computer, [FromQuery] string? systemNo, [FromQuery] string? source,
@@ -54,7 +54,7 @@ public class SystemLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/system/{id}?source=CS|BS</summary>
     [HttpGet("{id:long}")]
-    [RequirePermission("system:log:system")]
+    [RequirePermission("system:log:system", "card:log:view")]
     public IActionResult Detail(long id, [FromQuery] string? source)
     {
         using var db = SqlAccess.Open();
@@ -81,7 +81,7 @@ public class SystemLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/system/export</summary>
     [HttpGet("export")]
-    [RequirePermission("system:log:system:export")]
+    [RequirePermission("system:log:system:export", "card:log:view")]
     public IActionResult Export([FromQuery] DateTime? begin, [FromQuery] DateTime? end,
         [FromQuery] string? systemNo, [FromQuery] string? source, [FromQuery] string? keyword)
     {
@@ -163,7 +163,7 @@ public class LoginLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/login</summary>
     [HttpGet]
-    [RequirePermission("system:log:login")]
+    [RequirePermission("system:log:login", "card:log:view")]
     public IActionResult List(
         [FromQuery] DateTime? begin, [FromQuery] DateTime? end, [FromQuery] string? userNo,
         [FromQuery] string? userName, [FromQuery] string? source, [FromQuery] string? loginType,
@@ -209,7 +209,7 @@ public class LoginLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/login/{id}?source=BS|CS</summary>
     [HttpGet("{id:long}")]
-    [RequirePermission("system:log:login")]
+    [RequirePermission("system:log:login", "card:log:view")]
     public IActionResult Detail(long id, [FromQuery] string? source)
     {
         using var db = SqlAccess.Open();
@@ -262,7 +262,7 @@ public class LoginLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/login/statistics：顶部卡片与按小时分布。</summary>
     [HttpGet("statistics")]
-    [RequirePermission("system:log:login")]
+    [RequirePermission("system:log:login", "card:log:view")]
     public IActionResult Statistics()
     {
         using var db = SqlAccess.Open();
@@ -310,7 +310,7 @@ public class LoginLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/login/export</summary>
     [HttpGet("export")]
-    [RequirePermission("system:log:login:export")]
+    [RequirePermission("system:log:login:export", "card:log:view")]
     public IActionResult Export([FromQuery] DateTime? begin, [FromQuery] DateTime? end,
         [FromQuery] string? result, [FromQuery] string? source)
     {
@@ -411,7 +411,7 @@ public class OperLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/oper</summary>
     [HttpGet]
-    [RequirePermission("system:log:oper")]
+    [RequirePermission("system:log:oper", "card:log:view")]
     public IActionResult List(
         [FromQuery] DateTime? begin, [FromQuery] DateTime? end, [FromQuery] string? userNo,
         [FromQuery] string? userName, [FromQuery] string? source, [FromQuery] string? module,
@@ -469,7 +469,7 @@ public class OperLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/oper/{id}?source=BS|CS</summary>
     [HttpGet("{id:long}")]
-    [RequirePermission("system:log:oper")]
+    [RequirePermission("system:log:oper", "card:log:view")]
     public IActionResult Detail(long id, [FromQuery] string? source)
     {
         using var db = SqlAccess.Open();
@@ -500,7 +500,7 @@ public class OperLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/oper/diff?id=&source=：前后值差异。</summary>
     [HttpGet("diff")]
-    [RequirePermission("system:log:oper")]
+    [RequirePermission("system:log:oper", "card:log:view")]
     public IActionResult Diff([FromQuery] long id)
     {
         using var db = SqlAccess.Open();
@@ -520,7 +520,7 @@ public class OperLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/oper/export</summary>
     [HttpGet("export")]
-    [RequirePermission("system:log:oper:export")]
+    [RequirePermission("system:log:oper:export", "card:log:view")]
     public IActionResult Export([FromQuery] DateTime? begin, [FromQuery] DateTime? end,
         [FromQuery] string? module, [FromQuery] string? source)
     {

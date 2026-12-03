@@ -18,6 +18,7 @@ namespace PsnMgrService.Controllers;
 /// </summary>
 [ApiController]
 [Authorize]
+[RequireModule("attendance", "考勤管理")]
 [Route("api/Admin_KQ_Apply")]
 public class Admin_KQ_ApplyController : ControllerBase
 {

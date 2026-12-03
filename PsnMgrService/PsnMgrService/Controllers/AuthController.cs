@@ -20,17 +20,20 @@ public class AuthController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly ILogger<AuthController> _logger;
     private readonly PermissionService _permissionService;
+    private readonly ModuleService _moduleService;
 
     public AuthController(
         AppDbContext context,
         IConfiguration configuration,
         ILogger<AuthController> logger,
-        PermissionService permissionService)
+        PermissionService permissionService,
+        ModuleService moduleService)
     {
         _context = context;
         _configuration = configuration;
         _logger = logger;
         _permissionService = permissionService;
+        _moduleService = moduleService;
     }
 
     /// <summary>登录：DES 精确比对，不写 CS 的 Is_Using / Computer_Name / Login_Time。</summary>
@@ -124,6 +127,9 @@ public class AuthController : ControllerBase
             expiresIn = (int)(expiryMinutes * 60),
             mustChangePassword,
             user,
+            // 登录即下发模块清单，前端首屏无需再发一次请求；运行期刷新走 /api/system/modules/enabled
+            modules = await _moduleService.GetEnabledAsync(),
+            moduleVersion = await _moduleService.GetVersionAsync(),
         });
     }
 
@@ -167,6 +173,8 @@ public class AuthController : ControllerBase
             user,
             menus = Array.Empty<string>(),
             version = await _permissionService.GetVersionAsync(),
+            modules = await _moduleService.GetEnabledAsync(),
+            moduleVersion = await _moduleService.GetVersionAsync(),
         });
     }
 

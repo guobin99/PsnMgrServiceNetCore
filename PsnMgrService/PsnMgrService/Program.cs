@@ -85,6 +85,7 @@ builder.Services.AddDbContext<AppDbContext>(options => options.UseSqlServer(
 builder.Services.AddMemoryCache();
 builder.Services.AddScoped<PsnMgrService.Services.PermissionService>();
 builder.Services.AddScoped<PsnMgrService.Services.AuditService>();
+builder.Services.AddScoped<PsnMgrService.Services.ModuleService>();
 
 // 同步任务执行器：轮询 BS_SyncLog 的待执行记录并真正执行（可用 Sync:RunnerEnabled 关闭）
 builder.Services.AddHostedService<PsnMgrService.Services.SyncTaskRunner>();

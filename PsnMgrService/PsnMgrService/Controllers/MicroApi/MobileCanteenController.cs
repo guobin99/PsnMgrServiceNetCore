@@ -14,6 +14,7 @@ namespace PsnMgrService.Controllers.MicroApi;
 /// </summary>
 [ApiController]
 [Authorize]
+[RequireModule("meal", "订餐管理")]
 [Route("api/m/canteen")]
 public class MobileCanteenController : ControllerBase
 {

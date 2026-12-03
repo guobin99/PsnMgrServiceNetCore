@@ -15,6 +15,7 @@ namespace PsnMgrService.Controllers;
 /// </summary>
 [ApiController]
 [Authorize]
+[RequireModule("meal", "订餐管理")]
 [Route("api/Admin_Order")]
 public class Admin_OrderController : ControllerBase
 {

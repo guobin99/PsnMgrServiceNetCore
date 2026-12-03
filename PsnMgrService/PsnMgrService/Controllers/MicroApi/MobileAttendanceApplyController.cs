@@ -15,6 +15,7 @@ namespace PsnMgrService.Controllers.MicroApi;
 /// </summary>
 [ApiController]
 [Authorize]
+[RequireModule("attendance", "考勤管理")]
 [Route("api/m/attapply")]
 public class MobileAttendanceApplyController : ControllerBase
 {
