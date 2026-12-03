@@ -35,7 +35,7 @@ public class MobileAuthController : ControllerBase
 
     // ---------------- 登录 ----------------
 
-    /// <summary>工号(Person_No) + 卡密码(Card_Password) 登录</summary>
+    /// <summary>工号(Person_No) + 帐户密码(Card_Password) 登录</summary>
     [AllowAnonymous]
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] MLogin req)
@@ -51,8 +51,8 @@ public class MobileAuthController : ControllerBase
 
         if (row == null)
         {
-            _logger.LogWarning("移动端登录失败：工号 {PersonNo} 工号或卡密码错误", req.PersonNo);
-            return Ok(new { success = false, msg = "工号或卡密码错误" });
+            _logger.LogWarning("移动端登录失败：工号 {PersonNo} 工号或帐户密码错误", req.PersonNo);
+            return Ok(new { success = false, msg = "工号或帐户密码错误" });
         }
 
         await AfterWxIdentityAsync(row.p, req.Code, req.Scene);
@@ -145,7 +145,7 @@ public class MobileAuthController : ControllerBase
         return Ok(await TokenRespAsync(p, balance));
     }
 
-    /// <summary>绑定：工号+卡密码 或 手机号+短信验证码，写入 OpenID(H5) / UnionID(小程序)</summary>
+    /// <summary>绑定：工号+帐户密码 或 手机号+短信验证码，写入 OpenID(H5) / UnionID(小程序)</summary>
     [AllowAnonymous]
     [HttpPost("bind")]
     public async Task<IActionResult> Bind([FromBody] MBind req)
@@ -164,7 +164,7 @@ public class MobileAuthController : ControllerBase
                             join c in _db.ST_Cards on p.Person_ID equals c.Person_ID
                             where p.Person_No == req.PersonNo && !p.Is_Del && c.Card_Password == encPwd
                             select p).FirstOrDefaultAsync();
-            if (person == null) return Ok(new { success = false, msg = "工号或卡密码错误" });
+            if (person == null) return Ok(new { success = false, msg = "工号或帐户密码错误" });
         }
         else
         {

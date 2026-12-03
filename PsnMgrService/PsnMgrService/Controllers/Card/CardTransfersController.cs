@@ -142,7 +142,7 @@ public class CardTransfersController : ControllerBase
             return Api.Fail(422, "42207", "写卡未完成，不允许记账，请重新读卡写卡");
 
         var pwd = FundBiz.VerifyPassword(db, request.PersonId, request.Password);
-        if (!pwd.Ok) return Api.Fail(403, "40302", pwd.Message ?? "卡密码错误");
+        if (!pwd.Ok) return Api.Fail(403, "40302", pwd.Message ?? "帐户密码错误");
 
         var voucher = FundBiz.VoucherNo(db, "TR");
         var remark = CardBiz.Cut(string.IsNullOrWhiteSpace(request.Remark)
@@ -190,7 +190,7 @@ UPDATE dbo.ST_Card
                 return Api.Fail(409, "40921", "转账未执行：余额不足或已被其他窗口取款，请刷新后重试（" + reason + "）");
             }
 
-            // 3 按卡类规则清补贴
+            // 3 按帐户类别规则清补贴
             subsidyCleared = FundBiz.ClearSubsidy(db, request.PersonId) > 0;
 
             logId = FundBiz.WriteLog(db, new FundLogEntry

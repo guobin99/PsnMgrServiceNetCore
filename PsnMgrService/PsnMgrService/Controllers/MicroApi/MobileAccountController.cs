@@ -123,7 +123,7 @@ ORDER BY T.Consume_Time DESC",
     private static DateTime ParseDate(string s, DateTime def)
         => DateTime.TryParse(s, out var d) ? d : def;
 
-    /// <summary>修改卡密码（校验旧密码）</summary>
+    /// <summary>修改帐户密码（校验旧密码）</summary>
     [HttpPost("changepwd")]
     public async Task<IActionResult> ChangePwd([FromBody] ChangePwdReq req)
     {
@@ -141,7 +141,7 @@ ORDER BY T.Consume_Time DESC",
         return Ok(new { success = true });
     }
 
-    /// <summary>挂失/解挂：校验卡密码后更新 ST_Card.Card_State（0=正常 1=挂失）</summary>
+    /// <summary>挂失/解挂：校验帐户密码后更新 ST_Card.Card_State（0=正常 1=挂失）</summary>
     [HttpPost("lockcard")]
     public async Task<IActionResult> LockCard([FromBody] LockCardReq req)
     {
@@ -176,7 +176,7 @@ ORDER BY T.Consume_Time DESC",
         return Ok(new { success = true });
     }
 
-    /// <summary>重置卡密码：短信验证码 + 身份证号核验（匿名）</summary>
+    /// <summary>重置帐户密码：短信验证码 + 身份证号核验（匿名）</summary>
     [AllowAnonymous]
     [HttpPost("resetpwd")]
     public async Task<IActionResult> ResetPwd([FromBody] ResetPwdReq req)

@@ -399,11 +399,11 @@ SELECT * FROM (
         var userNo = CurrentUser;
         using var db = SqlAccess.Open();
         var snapshot = CardBiz.Snapshot(db, personId);
-        if (snapshot == null) return Api.Fail(404, "40914", "该人员尚未开户或已销户，不能修改卡密码");
+        if (snapshot == null) return Api.Fail(404, "40914", "该人员尚未开户或已销户，不能修改帐户密码");
 
         var state = snapshot.cardState ?? 0;
         if (state == CardState.Frozen)
-            return Api.Fail(409, "40910", "冻结状态不允许修改卡密码，请先解冻");
+            return Api.Fail(409, "40910", "冻结状态不允许修改帐户密码，请先解冻");
 
         if (!CardCrypto.IsValidPassword(request.NewPassword, false, out var pwdError))
             return Api.Fail(400, "40012", pwdError);
@@ -412,7 +412,7 @@ SELECT * FROM (
 
         // 旧密码或复核码
         var locked = CardBiz.PasswordLockedUntil(db, personId);
-        if (locked != null) return Api.Fail(403, "40301", $"卡密码连续错误已锁定，请于 {locked.Value:HH:mm:ss} 后重试");
+        if (locked != null) return Api.Fail(403, "40301", $"帐户密码连续错误已锁定，请于 {locked.Value:HH:mm:ss} 后重试");
 
         var authOk = !string.IsNullOrWhiteSpace(request.AuthCode) && CardCrypto.VerifySuperPassword(db, request.AuthCode, out _);
         if (!authOk)
@@ -458,7 +458,7 @@ SELECT * FROM (
                 Source = "WEB",
                 OpUser = userNo,
                 ClientIp = ClientIp,
-                Remark = CardBiz.Cut(request.Remark ?? "修改卡密码", 200),
+                Remark = CardBiz.Cut(request.Remark ?? "修改帐户密码", 200),
                 Ext1 = request.CardWritten ? "卡内已同步" : "仅写库",
             });
             db.Commit();
@@ -473,7 +473,7 @@ SELECT * FROM (
         _audit.LogAndSave(HttpContext, "card-personal", "change-password", "card", personId.ToString(CultureInfo.InvariantCulture),
             new { passwordChanged = true }, new { cardWritten = request.CardWritten });
         return Api.Ok(new { personId, cardWritten = request.CardWritten, synced = request.CardWritten && syncCard },
-            request.CardWritten ? "卡密码已修改，卡内与库内已同步" : "卡密码已修改，但卡内未同步，终端可能仍使用旧密码");
+            request.CardWritten ? "帐户密码已修改，卡内与库内已同步" : "帐户密码已修改，但卡内未同步，终端可能仍使用旧密码");
     }
 
     /// <summary>GET api/card/personal/{personId}/export：导出账户摘要与近一年流水（xlsx）。</summary>
@@ -502,7 +502,7 @@ SELECT * FROM (
             new[] { "个人账户明细", string.Empty, string.Empty },
             new[] { "人员编号", personNoText, "姓名", personNameText },
             new[] { "部门", deptNameText, "卡号", cardNoText },
-            new[] { "卡类", isClosed ? string.Empty : (snapshot!.typeNo ?? string.Empty) + " " + (snapshot.typeName ?? string.Empty), "卡状态", stateText },
+            new[] { "帐户类别", isClosed ? string.Empty : (snapshot!.typeNo ?? string.Empty) + " " + (snapshot.typeName ?? string.Empty), "卡状态", stateText },
             new[] { "主账户余额", (snapshot?.balance ?? 0m).ToString("0.00", CultureInfo.InvariantCulture), "小账户余额", (snapshot?.smallBalance ?? 0m).ToString("0.00", CultureInfo.InvariantCulture) },
             new[] { "押金", (snapshot?.foregift ?? 0m).ToString("0.00", CultureInfo.InvariantCulture), "卡费", (snapshot?.charge ?? 0m).ToString("0.00", CultureInfo.InvariantCulture) },
             new[] { "有效期", snapshot?.validDate == null ? (isClosed ? "已销户" : string.Empty) : snapshot.validDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), "导出时间", DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) },

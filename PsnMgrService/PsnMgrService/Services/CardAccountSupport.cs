@@ -71,8 +71,8 @@ public static class CardState
 }
 
 /// <summary>
-/// 卡密码与卡号加解密。算法与 CS 完全一致，不引入新算法：
-/// 1) 卡密码 ST_Card.Card_Password = fnEncrypt(明文)，即 uDES.EncryStrHex(明文, 'suityou')：
+/// 帐户密码与卡号加解密。算法与 CS 完全一致，不引入新算法：
+/// 1) 帐户密码 ST_Card.Card_Password = fnEncrypt(明文)，即 uDES.EncryStrHex(明文, 'suityou')：
 ///    标准 DES / ECB / 无 IV / 密钥取前 8 字节不足补 0 / 明文按 8 字节补 0 / 输出小写十六进制。
 /// 2) 卡号加密 ST_Person.C_PSD = fnEncryptCardNo(卡号)，即 EncdDecd.EncodeString：
 ///    逐字符取字节转两位大写十六进制。
@@ -142,7 +142,7 @@ public static class CardCrypto
         return Ansi.GetString(plain, 0, end);
     }
 
-    /// <summary>校验卡密码：数据库存密文，输入为明文，按 CS 的大小写不敏感比较。</summary>
+    /// <summary>校验帐户密码：数据库存密文，输入为明文，按 CS 的大小写不敏感比较。</summary>
     public static bool PasswordEquals(string? stored, string? input)
     {
         var db = (stored ?? string.Empty).Trim();
@@ -183,7 +183,7 @@ public static class CardCrypto
         //return Ansi.GetString(bytes);
     }
 
-    /// <summary>卡密码录入规则：1 至 20 位可打印 ASCII（CS 列为 varchar(20)，且避免中文编码歧义）。</summary>
+    /// <summary>帐户密码录入规则：1 至 20 位可打印 ASCII（CS 列为 varchar(20)，且避免中文编码歧义）。</summary>
     public static bool IsValidPassword(string? password, bool allowEmpty, out string error)
     {
         error = string.Empty;
@@ -191,19 +191,19 @@ public static class CardCrypto
         if (text.Length == 0)
         {
             if (allowEmpty) return true;
-            error = "卡密码不能为空";
+            error = "帐户密码不能为空";
             return false;
         }
         if (text.Length > 20)
         {
-            error = "卡密码长度不能超过 20 位";
+            error = "帐户密码长度不能超过 20 位";
             return false;
         }
         foreach (var c in text)
         {
             if (c < 32 || c > 126)
             {
-                error = "卡密码只能使用可打印的英文字符与数字";
+                error = "帐户密码只能使用可打印的英文字符与数字";
                 return false;
             }
         }
@@ -525,7 +525,7 @@ ELSE
             SqlSession.P("@lockTime", lockTime));
     }
 
-    /// <summary>卡密码失败计数与锁定（只影响 BS 操作，不写 ST_Card）。</summary>
+    /// <summary>帐户密码失败计数与锁定（只影响 BS 操作，不写 ST_Card）。</summary>
     public static void PasswordFailed(SqlSession db, int personId, int maxFail, int lockMinutes, out int failCount, out DateTime? lockUntil)
     {
         db.Exec(@"
@@ -567,7 +567,7 @@ ELSE
         return text.Length <= length ? text : text.Substring(0, length);
     }
 
-    /// <summary>卡类编号归一：ST_CardType.Type_No 为 3 位定长，统一 Trim 去掉尾随空格后再比较。</summary>
+    /// <summary>帐户类别编号归一：ST_CardType.Type_No 为 3 位定长，统一 Trim 去掉尾随空格后再比较。</summary>
     public static string NormalizeTypeNo(string? value) => (value ?? string.Empty).Trim();
 }
 

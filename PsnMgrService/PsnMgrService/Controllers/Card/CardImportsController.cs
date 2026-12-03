@@ -19,7 +19,7 @@ public class CardImportsController : ControllerBase
 {
     private static readonly string[] TemplateHeader =
     {
-        "人员编号", "姓名", "部门编号", "部门名称", "卡号", "人员类型", "性别",
+        "人员编号", "姓名", "部门编号", "部门名称", "卡号", "帐户类别", "人员类型", "性别",
         "出生日期", "手机", "身份证号", "民族", "职务", "参加工作时间", "备注",
     };
 
@@ -44,7 +44,7 @@ public class CardImportsController : ControllerBase
         var rows = new List<string[]>
         {
             TemplateHeader,
-            new[] { "P000001", "示例人员", "1001", "示例部门", "", "01", "男", "1990-01-01", "13800000000", "", "01", "", "2020-01-01", "示例行，导入前请删除" },
+            new[] { "P000001", "示例人员", "1001", "示例部门", "", "", "01", "男", "1990-01-01", "13800000000", "", "01", "", "2020-01-01", "示例行，导入前请删除" },
         };
         var bytes = CardXlsx.Build("人员导入模板", rows);
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "人员导入模板.xlsx");
@@ -219,6 +219,7 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
         var updateCount = 0;
         var skipCount = 0;
         var errorCount = 0;
+        var autoOpenCount = 0;
         var errors = new List<object>();
 
         db.Begin();
@@ -252,6 +253,19 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
                             errors.Add(new { row = row.rowNo, column = ColumnOf(errorCode), code = errorCode, message = errorMessage });
                         break;
                 }
+
+                // 统计将自动开户的行：填了有效帐户类别、且该行会真正落库且人员未开户
+                // CREATE 行此时还没有人员主键，新建人员必然未开户，直接计入
+                if ((action == "CREATE" || action == "UPDATE") && !string.IsNullOrWhiteSpace(data.AccountType))
+                {
+                    if (action == "CREATE") autoOpenCount++;
+                    else
+                    {
+                        var matchedId = result;
+                        if (matchedId > 0 && db.ScalarInt("SELECT COUNT(1) FROM dbo.ST_Card WHERE Person_ID = @id", SqlSession.P("@id", matchedId)) == 0)
+                            autoOpenCount++;
+                    }
+                }
             }
 
             db.Exec(@"UPDATE dbo.BS_ImportJob SET Status = 2, Total_Rows = @total, Success_Rows = @success,
@@ -274,6 +288,7 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
             updateCount,
             skipCount,
             errorCount,
+            autoOpenCount,
             errors,
         });
     }
@@ -437,6 +452,11 @@ ELSE
                             SqlSession.P("@id", personId.Value), SqlSession.P("@batch", batchCode), SqlSession.P("@user", CurrentUser));
                     }
 
+                    // 自动开户：Excel 填了有效帐户类别、且该人员尚未开户时，创建一个零余额账户，密码默认 1111。
+                    // 卡号为空时只建账户，不回写 ST_Person.Card_No（保持导入带入的值，通常为空）。
+                    if (personId != null && !string.IsNullOrWhiteSpace(data.AccountType))
+                        AutoOpenAccount(db, personId.Value, data.AccountType, data.CardNo, CurrentUser);
+
                     success++;
                     db.Exec("UPDATE dbo.BS_ImportRow SET Status = 1, Person_ID = @personId, Error_Code = NULL, Error_Message = NULL WHERE ID_KEY = @key",
                         SqlSession.P("@personId", personId), SqlSession.P("@key", row.idKey));
@@ -599,7 +619,9 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
 
         var rows = db.Query<CardPersonRow>($@"
 SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS personName, p.Dept_ID AS deptId,
-       d.Dept_No AS deptNo, d.Dept_Name AS deptName, p.Card_No AS cardNo, p.Person_Type AS personType,
+       d.Dept_No AS deptNo, d.Dept_Name AS deptName, p.Card_No AS cardNo,
+       (SELECT TOP 1 RTRIM(c.Type_No) FROM dbo.ST_Card c WHERE c.Person_ID = p.Person_ID) AS accountType,
+       p.Person_Type AS personType,
        (SELECT TOP 1 Dict_Value FROM dbo.ST_Dictionary WHERE Table_Name = 'BM_PERSONTYPE' AND Dict_Id = p.Person_Type) AS personTypeName,
        (SELECT TOP 1 Dict_Value FROM dbo.ST_Dictionary WHERE Table_Name = 'BM_DUTY' AND Dict_Id = p.Duty) AS dutyName,
        (SELECT TOP 1 Dict_Value FROM dbo.ST_Dictionary WHERE Table_Name = 'BM_NATIONALITY' AND Dict_Id = p.Nationality) AS nationalityName,
@@ -621,6 +643,7 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
                 row.deptNo ?? string.Empty,
                 row.deptName ?? string.Empty,
                 row.cardNo ?? string.Empty,
+                row.accountType ?? string.Empty,
                 row.personTypeName ?? row.personType ?? string.Empty,
                 row.sex ?? string.Empty,
                 row.birthday?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty,
@@ -671,6 +694,7 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
             DeptNo = Cell(row, map, "部门编号"),
             DeptName = Cell(row, map, "部门名称"),
             CardNo = Cell(row, map, "卡号"),
+            AccountType = Cell(row, map, "帐户类别"),
             PersonType = Cell(row, map, "人员类型"),
             Sex = Cell(row, map, "性别"),
             Birthday = Cell(row, map, "出生日期"),
@@ -703,6 +727,7 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
             case "40004": return "人员编号";
             case "40005": return "部门";
             case "40006": return "卡号";
+            case "40010": return "帐户类别";
             case "42204": return "姓名";
             default: return string.Empty;
         }
@@ -794,6 +819,27 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
             errorCode = "42204";
             errorMessage = "出生日期格式应为 yyyy-MM-dd";
             return null;
+        }
+
+        // 帐户类别：填了才校验，必须是 ST_CardType 中未停用的有效类别
+        var accountType = CardBiz.NormalizeTypeNo(data.AccountType);
+        if (accountType.Length > 0)
+        {
+            var typeRow = db.QuerySingle<CardTypeLite>(
+                "SELECT RTRIM(Type_No) AS typeNo, Type_Name AS typeName, ISNULL(Validity, 0) AS validity, ISNULL(Is_Del, 0) AS isDel FROM dbo.ST_CardType WHERE RTRIM(Type_No) = @no",
+                SqlSession.P("@no", accountType));
+            if (typeRow == null)
+            {
+                errorCode = "40010";
+                errorMessage = $"帐户类别 {accountType} 不存在";
+                return null;
+            }
+            if (typeRow.isDel == true)
+            {
+                errorCode = "40010";
+                errorMessage = $"帐户类别 {accountType} 已停用";
+                return null;
+            }
         }
 
         // 库内匹配：人员编号优先，卡号其次
@@ -906,6 +952,87 @@ VALUES (@id, @no, @name, NULL, 0, NULL, 0, N'导入时自动创建', NULL, @leve
         return CardLookup.ResolveCode(db, table, text) ?? string.Empty;
     }
 
+    /// <summary>
+    /// 导入自动开户：在导入事务内为填了有效帐户类别且尚未开户的人员建立账户。
+    /// 默认帐户密码 1111（加密后写入），有效期取该类别配置、否则默认 365 天；押金与卡费取 ST_CardInfo 全局参数。
+    /// 卡号为空时只建立 ST_Card 账户，不回写 ST_Person.Card_No 与 C_PSD；卡号非空时按导入卡号绑定。
+    /// </summary>
+    private static void AutoOpenAccount(SqlSession db, int personId, string? accountTypeText, string? cardNoText, string userNo)
+    {
+        var typeNo = CardBiz.NormalizeTypeNo(accountTypeText);
+        if (typeNo.Length == 0) return;
+
+        // 已开户则跳过，保证幂等
+        if (db.ScalarInt("SELECT COUNT(1) FROM dbo.ST_Card WHERE Person_ID = @id", SqlSession.P("@id", personId)) > 0) return;
+
+        var cardType = db.QuerySingle<CardTypeLite>(@"
+SELECT RTRIM(Type_No) AS typeNo, Type_Name AS typeName, ISNULL(Validity, 0) AS validity, ISNULL(Is_Del, 0) AS isDel
+  FROM dbo.ST_CardType WHERE RTRIM(Type_No) = @no", SqlSession.P("@no", typeNo));
+        if (cardType == null || cardType.isDel == true) return;
+
+        var info = db.QuerySingle<CardInfoLite>(@"
+SELECT TOP 1 ISNULL(Card_Foregift, 0) AS foregift, ISNULL(Card_Charge, 0) AS charge,
+       ISNULL(SmallAccount_Max, 0) AS smallAccountMax, ISNULL(Day_DelSysBlack, 182) AS blackDays
+  FROM dbo.ST_CardInfo ORDER BY Card_Type");
+        var foregift = info?.foregift ?? 0m;
+        var charge = info?.charge ?? 0m;
+        var validDate = DateTime.Today.AddDays(cardType.validity is > 0 ? cardType.validity!.Value : 365);
+
+        var cardNo = CardRules.Trim(cardNoText);
+        if (cardNo.Length > 12) cardNo = cardNo.Substring(0, 12);
+
+        var encryptedPassword = CardCrypto.EncryptPassword("1111");
+        var encryptedCardNo = cardNo.Length == 0 ? null : CardCrypto.EncryptCardNo(cardNo);
+
+        // 1 账户
+        db.Exec(@"
+INSERT INTO dbo.ST_Card
+    (Person_ID, Type_No, Card_Password, Card_NewDate, Card_ValidDate, Card_Foregift, Card_Charge,
+     Card_Balance, Card_SmallBalance, Card_State, User_No, Subsidy_Fund, Update_Time, IC_Balance)
+VALUES
+    (@id, @typeNo, @pwd, GETDATE(), @valid, @foregift, @charge,
+     0, 0, 0, @user, 0, GETDATE(), 0)",
+            SqlSession.P("@id", personId),
+            SqlSession.P("@typeNo", typeNo),
+            SqlSession.P("@pwd", encryptedPassword),
+            SqlSession.P("@valid", validDate),
+            SqlSession.P("@foregift", foregift),
+            SqlSession.P("@charge", charge),
+            SqlSession.P("@user", userNo));
+
+        // 2 人员卡号与加密卡号：卡号为空时写入空值/空密码，保持账户与档案一致
+        db.Exec(@"UPDATE dbo.ST_Person SET Card_No = @cardNo, C_PSD = @psd, update_time = GETDATE()
+                   WHERE Person_ID = @id",
+            SqlSession.P("@cardNo", cardNo),
+            SqlSession.P("@psd", encryptedCardNo),
+            SqlSession.P("@id", personId));
+
+        // 3 首笔充值流水（0 元，仅记录开户）
+        var supplyRemark = CardBiz.Config(db, "Card.Open.SupplyRemark", "开户充值");
+        db.Exec(@"INSERT INTO dbo.ST_SupplyFund (Person_ID, Supply_Fund, Card_Balance, User_No, Remark)
+                  VALUES (@id, 0, 0, @user, @remark)",
+            SqlSession.P("@id", personId),
+            SqlSession.P("@user", userNo),
+            SqlSession.P("@remark", supplyRemark));
+
+        // 4 扩展表与 5 动作审计
+        CardBiz.TouchExt(db, personId, cardNo, "OPEN", userNo, null, null, null, null);
+        CardBiz.WriteLog(db, new CardLogEntry
+        {
+            PersonId = personId,
+            CardNo = cardNo,
+            OpType = "OPEN",
+            AfterState = CardState.Normal,
+            Balance = 0,
+            SmallBalance = 0,
+            Foregift = foregift,
+            Charge = charge,
+            Source = "IMPORT",
+            OpUser = userNo,
+            Remark = "人员导入自动开户（默认密码 1111）",
+        });
+    }
+
     private static void RefreshDeptTotal(SqlSession db)
     {
         db.Exec(@"
@@ -929,6 +1056,8 @@ public class CardImportRowData
     public string? DeptNo { get; set; }
     public string? DeptName { get; set; }
     public string? CardNo { get; set; }
+    /// <summary>Excel「帐户类别」列：填了且人员未开户时自动开户。</summary>
+    public string? AccountType { get; set; }
     public string? PersonType { get; set; }
     public string? Sex { get; set; }
     public string? Birthday { get; set; }
