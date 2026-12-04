@@ -220,6 +220,9 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
         var skipCount = 0;
         var errorCount = 0;
         var autoOpenCount = 0;
+        // IC 卡的开户金额写在卡片上，没有卡号无法开户：这类行不计入「将自动开户」，单独提示
+        var autoOpenNoCardCount = 0;
+        var isIcCard = CardBiz.IsIcCardType(CardBiz.CardInfoCardType(db));
         var errors = new List<object>();
 
         db.Begin();
@@ -258,12 +261,19 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
                 // CREATE 行此时还没有人员主键，新建人员必然未开户，直接计入
                 if ((action == "CREATE" || action == "UPDATE") && !string.IsNullOrWhiteSpace(data.AccountType))
                 {
-                    if (action == "CREATE") autoOpenCount++;
+                    var willOpen = false;
+                    if (action == "CREATE") willOpen = true;
                     else
                     {
                         var matchedId = result;
                         if (matchedId > 0 && db.ScalarInt("SELECT COUNT(1) FROM dbo.ST_Card WHERE Person_ID = @id", SqlSession.P("@id", matchedId)) == 0)
-                            autoOpenCount++;
+                            willOpen = true;
+                    }
+                    if (willOpen)
+                    {
+                        // IC 卡必须有卡号才能开户，无卡号的行只导入人员、不自动开户
+                        if (isIcCard && string.IsNullOrWhiteSpace(data.CardNo)) autoOpenNoCardCount++;
+                        else autoOpenCount++;
                     }
                 }
             }
@@ -289,6 +299,7 @@ SELECT ID_KEY AS idKey, Row_No AS rowNo, Raw_Json AS rawJson FROM dbo.BS_ImportR
             skipCount,
             errorCount,
             autoOpenCount,
+            autoOpenNoCardCount,
             errors,
         });
     }
@@ -980,6 +991,9 @@ SELECT TOP 1 ISNULL(Card_Foregift, 0) AS foregift, ISNULL(Card_Charge, 0) AS cha
 
         var cardNo = CardRules.Trim(cardNoText);
         if (cardNo.Length > 12) cardNo = cardNo.Substring(0, 12);
+
+        // IC 卡金额写在卡片上，无卡号无法开户：导入时跳过，人员照常导入，后续可用「开卡」补开
+        if (cardNo.Length == 0 && CardBiz.IsIcCardType(CardBiz.CardInfoCardType(db))) return;
 
         var encryptedPassword = CardCrypto.EncryptPassword("1111");
         var encryptedCardNo = cardNo.Length == 0 ? null : CardCrypto.EncryptCardNo(cardNo);
