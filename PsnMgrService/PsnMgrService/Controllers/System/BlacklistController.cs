@@ -37,9 +37,10 @@ public class BlacklistController : ControllerBase
           LEFT JOIN dbo.ST_Department d ON d.Dept_ID = p.Dept_ID
           LEFT JOIN dbo.ST_Card c ON c.Person_ID = b.Person_ID";
 
-    /// <summary>GET api/system/blacklist</summary>
+    /// <summary>GET api/system/blacklist 与 api/system/blacklist/list</summary>
     [HttpGet]
-    [RequirePermission("system:blacklist:view")]
+    [HttpGet("list")]
+    [RequirePermission("system:blacklist:view", "card:blacklist:view")]
     public IActionResult List(
         [FromQuery] string? cardNo, [FromQuery] string? personNo, [FromQuery] string? personName,
         [FromQuery] int? deptId, [FromQuery] DateTime? begin, [FromQuery] DateTime? end,
@@ -108,7 +109,7 @@ public class BlacklistController : ControllerBase
 
     /// <summary>GET api/system/blacklist/{id}</summary>
     [HttpGet("{id:int}")]
-    [RequirePermission("system:blacklist:view")]
+    [RequirePermission("system:blacklist:view", "card:blacklist:view")]
     public IActionResult Get(int id)
     {
         using var db = SqlAccess.Open();
@@ -119,7 +120,7 @@ public class BlacklistController : ControllerBase
 
     /// <summary>GET api/system/blacklist/card/{cardNo}：按卡号反查人员与卡状态。</summary>
     [HttpGet("card/{cardNo}")]
-    [RequirePermission("system:blacklist:view")]
+    [RequirePermission("system:blacklist:view", "card:blacklist:view")]
     public IActionResult CardLookup(string cardNo)
     {
         var no = (cardNo ?? "").Trim();
@@ -147,7 +148,7 @@ public class BlacklistController : ControllerBase
 
     /// <summary>POST api/system/blacklist：加入黑名单并同步卡状态。</summary>
     [HttpPost]
-    [RequirePermission("system:blacklist:create")]
+    [RequirePermission("system:blacklist:create", "card:blacklist:edit")]
     public IActionResult Add([FromBody] BlacklistAddRequest request)
     {
         var cardNo = (request?.Card_No ?? "").Trim();
@@ -217,7 +218,7 @@ public class BlacklistController : ControllerBase
 
     /// <summary>POST api/system/blacklist/import：按卡号批量加入。</summary>
     [HttpPost("import")]
-    [RequirePermission("system:blacklist:create")]
+    [RequirePermission("system:blacklist:create", "card:blacklist:edit")]
     public IActionResult Import([FromBody] BlacklistImportRequest request)
     {
         if (request?.Items.Count == 0) return Api.BadRequest("导入内容为空");
@@ -253,7 +254,7 @@ public class BlacklistController : ControllerBase
 
     /// <summary>DELETE api/system/blacklist/{id}：释放（物理删除），并按规则恢复卡状态。</summary>
     [HttpDelete("{id:int}")]
-    [RequirePermission("system:blacklist:delete")]
+    [RequirePermission("system:blacklist:delete", "card:blacklist:edit")]
     public IActionResult Release(int id, [FromBody] BlacklistReleaseRequest? request, [FromQuery] string? reasonText)
     {
         var reason = (request?.Reason ?? reasonText ?? "").Trim();
@@ -305,7 +306,7 @@ public class BlacklistController : ControllerBase
 
     /// <summary>GET api/system/blacklist/export</summary>
     [HttpGet("export")]
-    [RequirePermission("system:blacklist:export")]
+    [RequirePermission("system:blacklist:export", "card:blacklist:view")]
     public IActionResult Export([FromQuery] string? cardNo, [FromQuery] string? personName)
     {
         using var db = SqlAccess.Open();

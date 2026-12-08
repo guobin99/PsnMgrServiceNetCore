@@ -19,7 +19,7 @@ public class DepartmentsController : ControllerBase
 
     /// <summary>GET api/system/departments/tree?includeDisabled=false&amp;countMode=active</summary>
     [HttpGet("tree")]
-    [RequirePermission("system:operator:view")]
+    [RequirePermission("system:operator:view", "system:deptright:view", "system:blacklist:view", "card:blacklist:view", "system:cashierauth:view")]
     public async Task<IActionResult> Tree(
         [FromQuery] bool includeDisabled = false,
         [FromQuery] string? countMode = null)

@@ -454,6 +454,29 @@ public class CleanupRequest
     public bool? BackupDone { get; set; }
     public bool? CsExited { get; set; }
     public bool? Irreversible { get; set; }
+
+    /* 卡务中心「日志与维护」新增，系统管理页保持向后兼容（均为可空） */
+
+    /// <summary>清理确认码，固定为 DELETE。</summary>
+    public string? ConfirmText { get; set; }
+
+    /// <summary>预演凭据，由 cleanup/preview 下发，10 分钟有效。</summary>
+    public string? PreviewToken { get; set; }
+
+    /// <summary>本次要清理的表；为空表示按 ST_ClearTable 全量。</summary>
+    public List<string>? Tables { get; set; }
+
+    /// <summary>结算部门范围（Dept_No，逗号分隔）；为空表示全部人员。</summary>
+    public string? DeptNos { get; set; }
+
+    /// <summary>结算确认码，格式 yyyyMMdd。</summary>
+    public string? ConfirmCode { get; set; }
+
+    /// <summary>true 时结算只建单、交 CS 结算程序执行（旧行为）。</summary>
+    public bool? DelegateToCs { get; set; }
+
+    /// <summary>入口域：card 表示卡务中心入口，system 或缺省表示系统管理入口。</summary>
+    public string? Domain { get; set; }
 }
 
 public class TransferRequest

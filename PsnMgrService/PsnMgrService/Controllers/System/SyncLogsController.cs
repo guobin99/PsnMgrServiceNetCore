@@ -28,7 +28,7 @@ public class SyncLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/sync</summary>
     [HttpGet]
-    [RequirePermission("system:log:sync")]
+    [RequirePermission("system:log:sync", "card:log:view")]
     public IActionResult List(
         [FromQuery] DateTime? begin, [FromQuery] DateTime? end, [FromQuery] string? source,
         [FromQuery] string? syncType, [FromQuery] string? direction, [FromQuery] string? status,
@@ -68,7 +68,7 @@ public class SyncLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/sync/{source}/{id}：详情，请求与响应按规则脱敏。</summary>
     [HttpGet("{source}/{id:long}")]
-    [RequirePermission("system:log:sync")]
+    [RequirePermission("system:log:sync", "card:log:view")]
     public IActionResult Detail(string source, long id)
     {
         using var db = SqlAccess.Open();
@@ -126,7 +126,7 @@ public class SyncLogsController : ControllerBase
 
     /// <summary>GET api/system/logs/sync/export</summary>
     [HttpGet("export")]
-    [RequirePermission("system:log:sync:export")]
+    [RequirePermission("system:log:sync:export", "card:log:export")]
     public IActionResult Export([FromQuery] DateTime? begin, [FromQuery] DateTime? end,
         [FromQuery] string? source, [FromQuery] string? status)
     {

@@ -72,8 +72,10 @@ SELECT p.Person_ID              AS personId,
   LEFT JOIN dbo.ST_CardType ct   ON ct.Type_No = c.Type_No
   LEFT JOIN dbo.BS_PersonExt ext ON ext.Person_ID = p.Person_ID";
 
-    /// <summary>GET api/card/persons：分页查询，默认只查在册人员。</summary>
+    /// <summary>GET api/card/persons 与 api/card/persons/list：分页查询，默认只查在册人员。
+    /// list 子路径与 Net 版对齐（Net 版 Web API 同一 RoutePrefix 下多个 [Route("")] 会互相挤掉）。</summary>
     [HttpGet]
+    [HttpGet("list")]
     [RequirePermission("card:person:view")]
     public async Task<IActionResult> List(
         [FromQuery] string? keyword,

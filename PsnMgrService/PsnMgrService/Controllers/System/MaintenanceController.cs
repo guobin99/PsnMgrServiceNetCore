@@ -24,7 +24,7 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>GET api/system/maintenance/jobs</summary>
     [HttpGet("jobs")]
-    [RequirePermission("system:maintain:view")]
+    [RequirePermission("system:maintain:view", "card:backup:view", "card:clean:view", "card:settlement:view")]
     public IActionResult Jobs([FromQuery] string? jobType, [FromQuery] int? status,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
@@ -56,7 +56,7 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>GET api/system/maintenance/jobs/{id}：作业详情与步骤日志。</summary>
     [HttpGet("jobs/{id:int}")]
-    [RequirePermission("system:maintain:view")]
+    [RequirePermission("system:maintain:view", "card:backup:view", "card:clean:view", "card:settlement:view")]
     public IActionResult JobDetail(int id)
     {
         using var db = SqlAccess.Open();
@@ -78,15 +78,39 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>GET api/system/maintenance/mode</summary>
     [HttpGet("mode")]
-    [RequirePermission("system:maintain:view")]
-    public IActionResult GetMode()
+    [RequirePermission("system:maintain:view", "card:backup:view", "card:clean:view", "card:settlement:view")]
+    public IActionResult GetMode([FromQuery] string? domain)
     {
         using var db = SqlAccess.Open();
         var enabled = SysConfigStore.IsMaintenanceMode(db);
         var until = SysConfigStore.Get(db, SysConfigStore.MaintenanceUntilKey);
         var running = db.ScalarInt("SELECT COUNT(1) FROM dbo.BS_MaintJob WHERE Status = 1");
         var activeSessions = ActiveSessions(db);
-        return Api.Ok(new { enabled, until, runningJobs = running, activeSessions, sessionBlocked = activeSessions > 0 });
+
+        // 卡务入口需要「能不能备份、能清到哪天」这些环境事实，统一在这里下发，
+        // 避免前端各页各写一套估算口径（文档 5.4：空间不足在卡片上直接拦下）
+        var whitelist = MaintGate.Whitelist(db);
+        var dbSizeMb = MaintGate.DatabaseSizeMb(db);
+        var defaultPath = whitelist.FirstOrDefault();
+        var freeBytes = MaintGate.FreeDiskBytes(defaultPath);
+        var ceiling = MaintGate.CleanupCeiling(db);
+        var (backupTime, backupName) = MaintGate.LatestBackup(db);
+
+        return Api.Ok(new
+        {
+            enabled, until, runningJobs = running, activeSessions, sessionBlocked = activeSessions > 0,
+            domain = string.Equals(domain, "card", StringComparison.OrdinalIgnoreCase) ? "card" : "system",
+            backupWhitelist = whitelist,
+            dbSizeMb,
+            needSpaceMb = (long)(dbSizeMb * 1.5),
+            diskFreeBytes = freeBytes,
+            latestSettleDate = ceiling?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            lastBackupTime = backupTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            lastBackupName = backupName,
+            backupFresh = backupTime.HasValue && backupTime.Value >= DateTime.Now.AddHours(-MaintGate.BackupValidHours),
+            cleanupMaxRows = MaintGate.CleanupMaxRows(db),
+            settleMinDays = MaintGate.SettleMinDays,
+        });
     }
 
     /// <summary>PUT api/system/maintenance/mode：开启需无运行中作业且无 CS 活跃会话，默认两小时自动关闭。</summary>
@@ -121,7 +145,7 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>POST api/system/maintenance/backups：创建并立即执行完整备份。</summary>
     [HttpPost("backups")]
-    [RequirePermission("system:maintain:backup")]
+    [RequirePermission("system:maintain:backup", "card:backup:exec")]
     public IActionResult CreateBackup([FromBody] BackupRequest request)
     {
         using var db = SqlAccess.Open();
@@ -152,9 +176,10 @@ public class MaintenanceController : ControllerBase
             if (!Directory.Exists(dir)) return Api.BadRequest("备份目录不存在：" + dir);
         }
 
+        // 门禁在服务端强制：路径白名单 40911、磁盘空间 40912、作业互斥 40913
         var dbPath = path.Replace('/', '\\');
-        if (!whitelist.Any(prefix => dbPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
-            return Api.BadRequest("备份路径不在白名单内，请先在系统参数中配置 Backup.Path.Whitelist");
+        var fault = MaintGate.CheckBackup(db, dbPath);
+        if (fault != null) return Api.Fail(fault.Http, fault.Code, fault.Message);
 
         var jobId = CreateJob(db, "backup", Path.GetFileName(path), new { path, kind, compress = request?.Compression ?? true });
         db.Exec("UPDATE dbo.BS_MaintJob SET Status = 1, Start_Time = GETDATE(), Progress = 5 WHERE Job_ID = @id", SqlSession.P("@id", jobId));
@@ -189,7 +214,7 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>GET api/system/maintenance/backups：备份历史（备份类作业）。</summary>
     [HttpGet("backups")]
-    [RequirePermission("system:maintain:view")]
+    [RequirePermission("system:maintain:view", "card:backup:view", "card:clean:view", "card:settlement:view")]
     public IActionResult Backups([FromQuery] int page = 1, [FromQuery] int pageSize = 20)
     {
         page = Math.Max(1, page);
@@ -207,7 +232,7 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>GET api/system/maintenance/fragmentation：全部索引碎片率；tableName 支持模糊匹配（含 schema 前缀）。</summary>
     [HttpGet("fragmentation")]
-    [RequirePermission("system:maintain:view")]
+    [RequirePermission("system:maintain:view", "card:backup:view", "card:clean:view", "card:settlement:view")]
     public IActionResult Fragmentation([FromQuery] string? tableName)
     {
         using var db = SqlAccess.Open();
@@ -321,7 +346,7 @@ public class MaintenanceController : ControllerBase
 
     /// <summary>GET api/system/maintenance/cleanup/preview：只统计不写库。</summary>
     [HttpGet("cleanup/preview")]
-    [RequirePermission("system:maintain:view")]
+    [RequirePermission("system:maintain:view", "card:backup:view", "card:clean:view", "card:settlement:view")]
     public IActionResult CleanupPreview([FromQuery] string? cutoffDate)
     {
         if (!DateTime.TryParse(cutoffDate, out var cutoff))
@@ -356,6 +381,16 @@ public class MaintenanceController : ControllerBase
         var affectedPersons = db.ScalarInt(
             "SELECT COUNT(DISTINCT Person_ID) FROM dbo.XF_Consume WHERE Consume_Time < @cutoff", SqlSession.P("@cutoff", cutoff));
 
+        // 预演凭据：10 分钟有效，绑定截止日与表集合；执行时必须携带（文档 6.3 第 1 条）
+        var tableKey = string.Join(",", tables.Select(t => t.tableName).Where(n => n.Length > 0));
+        var preview = MaintGate.IssuePreview(
+            cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), tableKey, totalRows, HttpContext.User.GetUserNo());
+
+        var ceiling = MaintGate.CleanupCeiling(db);
+        var maxRows = MaintGate.CleanupMaxRows(db);
+        var (backupTime, backupName) = MaintGate.LatestBackup(db);
+        var settleDate = MaintGate.LatestSettleDate(db);
+
         return Api.Ok(new
         {
             cutoffDate = cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -365,32 +400,72 @@ public class MaintenanceController : ControllerBase
             activeSessions = ActiveSessions(db),
             maintenanceMode = SysConfigStore.IsMaintenanceMode(db),
             confirmPhrase = $"确认清理至 {cutoff:yyyy-MM-dd}",
+            confirmText = "DELETE",
+            previewToken = preview.Token,
+            previewExpireTime = preview.ExpireTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            previewLifetimeMinutes = (int)MaintGate.PreviewLifetime.TotalMinutes,
+            ceilingDate = ceiling?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            latestSettleDate = settleDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            maxRows,
+            overLimit = totalRows > maxRows,
+            estimateSeconds = (int)Math.Ceiling(totalRows / 10000d),
+            lastBackupTime = backupTime?.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            lastBackupName = backupName,
+            backupFresh = backupTime.HasValue && backupTime.Value >= DateTime.Now.AddHours(-MaintGate.BackupValidHours),
+            backupValidHours = MaintGate.BackupValidHours,
         });
     }
 
     /// <summary>POST api/system/maintenance/cleanup：事务内按 Delete_Index 顺序结转并删除。</summary>
     [HttpPost("cleanup")]
-    [RequirePermission("system:maintain:cleanup")]
+    [RequirePermission("system:maintain:cleanup", "card:clean:exec")]
     public IActionResult Cleanup([FromBody] CleanupRequest request)
     {
         if (!DateTime.TryParse(request?.CutoffDate, out var cutoff))
             return Api.BadRequest("请指定截止日期（yyyy-MM-dd）");
-        var phrase = $"确认清理至 {cutoff:yyyy-MM-dd}";
-        if (!string.Equals(request!.ConfirmPhrase?.Trim(), phrase, StringComparison.Ordinal))
-            return Api.BadRequest($"确认短语不正确，应输入：{phrase}");
-        if (request.BackupDone != true) return Api.BadRequest("执行清理前必须完成数据库备份");
-        if (request.CsExited != true) return Api.BadRequest("请确认 CS 端已全部退出");
 
         using var db = SqlAccess.Open();
         if (!SysConfigStore.IsMaintenanceMode(db)) return Api.Fail(409, "40904", "请先开启维护模式");
 
-        var running = db.ScalarInt("SELECT COUNT(1) FROM dbo.BS_MaintJob WHERE Status = 1");
-        if (running > 0) return Api.Fail(409, "40905", "存在运行中的维护作业");
-        if (ActiveSessions(db) > 0) return Api.StateConflict("CS 端仍有 24 小时内的活跃会话，请先退出");
+        // 四道门禁在服务端复核（不信任前端）：确认码 40920 → 截止日 40918 → 预演 40914
+        // → 上限 40915 → 备份 40916 → CS 退出 40917
+        if (!string.Equals((request!.ConfirmText ?? "").Trim(), "DELETE", StringComparison.Ordinal))
+        {
+            return Api.Fail(400, "40920", "确认码不正确，请输入 DELETE");
+        }
+        var phrase = $"确认清理至 {cutoff:yyyy-MM-dd}";
+        if (!string.IsNullOrWhiteSpace(request.ConfirmPhrase)
+            && !string.Equals(request.ConfirmPhrase.Trim(), phrase, StringComparison.Ordinal))
+        {
+            return Api.Fail(400, "40920", $"确认短语不正确，应输入：{phrase}");
+        }
 
+        var chosen = (request.Tables ?? new List<string>())
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Select(t => t.Trim())
+            .ToList();
         var tables = LoadClearTables(db);
+        if (chosen.Count > 0)
+        {
+            tables = tables.Where(t => chosen.Contains(t.tableName, StringComparer.OrdinalIgnoreCase)).ToList();
+        }
+        if (tables.Count == 0) return Api.BadRequest("请至少选择一张要清理的表");
+
+        var tableKey = string.Join(",", tables.Select(t => t.tableName));
+        var fault = MaintGate.CheckCleanup(db, cutoff, tableKey, request.PreviewToken,
+            request.BackupDone == true, request.CsExited == true);
+        if (fault != null) return Api.Fail(fault.Http, fault.Code, fault.Message);
+
+        if (ActiveSessions(db) > 0) return Api.StateConflict("CS 端仍有 24 小时内的活跃会话，请先退出");
         var jobId = CreateJob(db, "cleanup", $"数据清理至 {cutoff:yyyy-MM-dd}",
-            new { cutoff = cutoff.ToString("yyyy-MM-dd"), phrase });
+            new
+            {
+                cutoff = cutoff.ToString("yyyy-MM-dd"),
+                tables = tables.Select(t => t.tableName).ToList(),
+                backupDone = true,
+                csExited = true,
+                domain = string.Equals(request.Domain, "card", StringComparison.OrdinalIgnoreCase) ? "card" : "system",
+            });
         db.Exec("UPDATE dbo.BS_MaintJob SET Status = 1, Start_Time = GETDATE() WHERE Job_ID = @id", SqlSession.P("@id", jobId));
 
         var details = new List<object>();
@@ -445,26 +520,128 @@ public class MaintenanceController : ControllerBase
         return Api.Ok(new { jobId, tables = details }, "清理已完成");
     }
 
-    /// <summary>POST api/system/maintenance/settle：结算任务交由 CS 结算程序执行，BS 只建单与留痕。</summary>
+    /// <summary>
+    /// GET api/system/maintenance/settle/preview：九段结算预演，只统计不写库。
+    /// 返回每段人数与金额合计，以及账户余额对齐差额与待建档人数。
+    /// </summary>
+    [HttpGet("settle/preview")]
+    [RequirePermission("system:maintain:view", "card:settlement:view")]
+    public IActionResult SettlePreview([FromQuery] string? settleDate, [FromQuery] string? deptNos)
+    {
+        var date = DateTime.Today.AddDays(-MaintGate.SettleMinDays);
+        if (!string.IsNullOrWhiteSpace(settleDate) && !DateTime.TryParse(settleDate, out date))
+            return Api.BadRequest("结算日格式不正确（yyyy-MM-dd）");
+
+        using var db = SqlAccess.Open();
+        var segments = CardSettleEngine.Preview(db, date, out var balanceGap, out var missingAccounts);
+        var last = MaintGate.LatestSettleDate(db);
+        var alreadyDone = MaintGate.SettleAlreadyDone(db, date);
+        var earliest = DateTime.Today.AddDays(-MaintGate.SettleMinDays);
+
+        return Api.Ok(new
+        {
+            settleDate = date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            deptNos,
+            segments,
+            totalAmount = segments.Sum(item => item.amount),
+            totalPersons = segments.Max(item => item.persons),
+            balanceGap,
+            missingAccounts,
+            lastSettleDate = last?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            earliestDate = earliest.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            settleable = !alreadyDone && date.Date <= earliest.Date,
+            alreadyDone,
+            confirmCode = date.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
+            minDays = MaintGate.SettleMinDays,
+            runningJobs = MaintGate.RunningJobs(db),
+            note = "预演不写库；执行前会复核 5 天规则、重复结算与确认码",
+        });
+    }
+
+    /// <summary>
+    /// POST api/system/maintenance/settle：按 CS uFinancialSettle 的九段口径执行结算。
+    /// 单一事务，任一段失败整体回滚（与 CS 的 BeginTrans/CommitTrans 一致）。
+    /// 传 delegateToCs=true 时退回旧行为：只建单等 CS 结算程序执行。
+    /// </summary>
     [HttpPost("settle")]
-    [RequirePermission("system:maintain:execute")]
+    [RequirePermission("system:maintain:execute", "card:settlement:exec")]
     public IActionResult Settle([FromBody] CleanupRequest request)
     {
         if (!DateTime.TryParse(request?.CutoffDate, out var cutoff))
-            return Api.BadRequest("请指定结算截止日期");
+            return Api.BadRequest("请指定结算截止日期（yyyy-MM-dd）");
 
         using var db = SqlAccess.Open();
         if (!SysConfigStore.IsMaintenanceMode(db)) return Api.Fail(409, "40904", "请先开启维护模式");
-        if (request!.BackupDone != true) return Api.BadRequest("执行结算前必须完成数据库备份");
+
+        if (request!.DelegateToCs == true)
+        {
+            var delegateJob = CreateJob(db, "settle", $"财务结算至 {cutoff:yyyy-MM-dd}",
+                new { cutoff = cutoff.ToString("yyyy-MM-dd"), note = "结算交由 CS 结算程序执行" });
+            db.Exec(@"UPDATE dbo.BS_MaintJob SET Status = 0, Finish_Time = GETDATE(),
+                             Message = N'已创建结算任务，请在 CS 结算程序执行，执行完成后回填结果'
+                       WHERE Job_ID = @id", SqlSession.P("@id", delegateJob));
+            WriteStep(db, delegateJob, "CREATE", "结算任务已创建，等待 CS 结算程序执行", null);
+            ConfigAudit.Write(HttpContext, "maintain", "settle", "database", null, null,
+                new { jobId = delegateJob, cutoff = cutoff.ToString("yyyy-MM-dd"), mode = "delegate" });
+            return Api.Ok(new { jobId = delegateJob, status = 0 }, "结算任务已创建，请在 CS 结算程序执行");
+        }
+
+        // 门禁：5 天规则 40918 / 重复结算 40919 / 作业互斥 40913 / 确认码 40920
+        var fault = MaintGate.CheckSettle(db, cutoff, request.ConfirmCode);
+        if (fault != null) return Api.Fail(fault.Http, fault.Code, fault.Message);
 
         var jobId = CreateJob(db, "settle", $"财务结算至 {cutoff:yyyy-MM-dd}",
-            new { cutoff = cutoff.ToString("yyyy-MM-dd"), note = "结算计算口径复用 CS uFinancialSettle" });
-        db.Exec(@"UPDATE dbo.BS_MaintJob SET Status = 0, Finish_Time = GETDATE(),
-                         Message = N'已创建结算任务，请在 CS 结算程序执行，执行完成后回填结果'
-                   WHERE Job_ID = @id", SqlSession.P("@id", jobId));
-        WriteStep(db, jobId, "CREATE", "结算任务已创建，等待 CS 结算程序执行", null);
-        ConfigAudit.Write(HttpContext, "maintain", "settle", "database", null, null, new { jobId, cutoff = cutoff.ToString("yyyy-MM-dd") });
-        return Api.Ok(new { jobId, status = 0 }, "结算任务已创建，请在 CS 结算程序执行");
+            new
+            {
+                settleDate = cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                deptNos = request.DeptNos,
+                backupDone = request.BackupDone == true,
+                domain = string.Equals(request.Domain, "card", StringComparison.OrdinalIgnoreCase) ? "card" : "system",
+            });
+        db.Exec("UPDATE dbo.BS_MaintJob SET Status = 1, Start_Time = GETDATE(), Progress = 5 WHERE Job_ID = @id",
+            SqlSession.P("@id", jobId));
+
+        try
+        {
+            var segments = CardSettleEngine.Execute(db, cutoff, request.DeptNos,
+                (code, affected, message) => WriteStep(db, jobId, code, message, affected),
+                out var balanceGap, out var missingAccounts, out var createdAccounts);
+
+            db.Exec(
+                @"UPDATE dbo.BS_MaintJob SET Status = 2, Progress = 100, Finish_Time = GETDATE(), Message = @m
+                   WHERE Job_ID = @id",
+                SqlSession.P("@m", MaintValue.Truncate(
+                    $"结算完成：{segments.Count} 段，余额对齐差额 {balanceGap:N2}，补齐账户 {createdAccounts} 人", 1000)),
+                SqlSession.P("@id", jobId));
+
+            ConfigAudit.Write(HttpContext, "maintain", "settle", "database",
+                cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), null,
+                new { jobId, segments = segments.Count, balanceGap, createdAccounts });
+            WriteStep(db, jobId, "DONE", $"结算完成，余额对齐差额 {balanceGap:N2}", null);
+
+            return Api.Ok(new
+            {
+                jobId,
+                settleDate = cutoff.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                status = 2,
+                segments,
+                totalAmount = segments.Sum(item => item.amount),
+                balanceGap,
+                missingAccounts,
+                createdAccounts,
+            }, "结算已完成");
+        }
+        catch (Exception ex)
+        {
+            db.Exec(
+                @"UPDATE dbo.BS_MaintJob SET Status = 3, Progress = 100, Finish_Time = GETDATE(), Message = @m
+                   WHERE Job_ID = @id",
+                SqlSession.P("@m", MaintValue.Truncate(ex.Message, 1000)), SqlSession.P("@id", jobId));
+            WriteStep(db, jobId, "ROLLBACK", ex.Message, null);
+            ConfigAudit.Write(HttpContext, "maintain", "settle", "database", null, null,
+                new { jobId, error = ex.Message }, false, ex.Message);
+            return Api.Fail(500, "40922", "结算失败，已整体回滚：" + ex.Message);
+        }
     }
 
     /* ---------------- 上传下载 ---------------- */

@@ -94,6 +94,34 @@ public sealed class SqlSession : IDisposable
         return Query<T>(sql, parameters).FirstOrDefault();
     }
 
+    /// <summary>
+    /// 动态列查询：报表列定义由服务端下发，行不固定为某个实体，
+    /// 这里按 SQL 的列别名原样返回，列名即前端 row 的键。
+    /// </summary>
+    public List<Dictionary<string, object?>> QueryRows(string sql, params SqlParameter[] parameters)
+    {
+        using var cmd = Build(sql, parameters);
+        using var reader = cmd.ExecuteReader();
+        var rows = new List<Dictionary<string, object?>>();
+        while (reader.Read())
+        {
+            var row = new Dictionary<string, object?>(reader.FieldCount, StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < reader.FieldCount; i++)
+            {
+                var raw = reader.GetValue(i);
+                row[reader.GetName(i)] = raw == null || raw == DBNull.Value ? null : raw;
+            }
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    /// <summary>动态列查询的单行版本，用于存储过程输出的一行汇总。</summary>
+    public Dictionary<string, object?>? QuerySingleRow(string sql, params SqlParameter[] parameters)
+    {
+        return QueryRows(sql, parameters).FirstOrDefault();
+    }
+
     private SqlCommand Build(string sql, SqlParameter[] parameters)
     {
         var cmd = _connection.CreateCommand();
