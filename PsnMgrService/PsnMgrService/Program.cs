@@ -114,6 +114,26 @@ builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
+// 未处理异常统一回业务信封，避免前端只能显示“服务返回异常，请稍后重试”
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        var feature = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>();
+        var ex = feature?.Error;
+        Log.Error(ex, "未处理异常 {Method} {Path}", context.Request.Method, context.Request.Path);
+        context.Response.StatusCode = 500;
+        context.Response.ContentType = "application/json; charset=utf-8";
+        await context.Response.WriteAsJsonAsync(new
+        {
+            code = "50001",
+            message = string.IsNullOrWhiteSpace(ex?.Message) ? "未预期异常" : ex.Message,
+            data = (object?)null,
+            traceId = context.TraceIdentifier,
+        });
+    });
+});
+
 //日志3.自动记录每个 HTTP 请求的 URL、方法、响应状态码、耗时，可以使用 Serilog 提供的 请求日志中间件。
 //app.UseSerilogRequestLogging(options =>
 //{
