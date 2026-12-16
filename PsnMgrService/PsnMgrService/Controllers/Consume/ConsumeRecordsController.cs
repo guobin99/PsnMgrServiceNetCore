@@ -83,7 +83,7 @@ public class ConsumeRecordsController : ControllerBase
 
             var settleDate = ConsumeBiz.SettleDate(db);
             var canCorrect = row.dataType != 3 && row.bizType != 4 && !ConsumeBiz.IsSettled(settleDate, row.consumeTime);
-            var reason = row.dataType == 3 ? "该笔已是纠错冲销记录"
+            var reason = row.dataType == 3 ? "该笔已是软件纠错记录"
                 : row.bizType == 4 ? "该笔已冲正"
                 : ConsumeBiz.IsSettled(settleDate, row.consumeTime) ? "该笔已结算，请走冲正" : null;
 
@@ -167,16 +167,18 @@ SELECT Log_ID AS logId, Trace_ID AS traceId, Op_Type AS opType, Target_Table AS 
                 return Api.BadRequest($"结果 {total} 行，超过单次导出上限 {MaxExportRows} 行，请缩小时间范围");
 
             var rows = db.Query<ConsumeFlowRow>(ConsumeFlow.SelectSql + where + order, parameters.ToArray());
+            var modeLabels = ConsumeModeCatalog.Load(db).ToDictionary(item => item.value, item => item.label);
 
             var csv = new StringBuilder();
             csv.AppendLine("流水号,人员编号,姓名,部门,消费时间,消费模式,金额,份数,时长,用量,餐别,商品,机号,终端流水号,卡余额,库余额,小账户,类型,业务来源,上传时间,操作人");
             foreach (var row in rows)
             {
+                var modeText = modeLabels.TryGetValue(row.consumeMode, out var label) ? label : ConsumeModeText(row.consumeMode);
                 csv.AppendLine(string.Join(",",
                     row.idKey.ToString(CultureInfo.InvariantCulture),
                     Csv(row.personNo), Csv(row.personName), Csv(row.deptName),
                     row.consumeTime.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                    ConsumeModeText(row.consumeMode),
+                    modeText,
                     row.consumeFund.ToString("0.00", CultureInfo.InvariantCulture),
                     (row.consumeCopy ?? 0).ToString(CultureInfo.InvariantCulture),
                     (row.consumeTimeLen ?? 0).ToString("0.##", CultureInfo.InvariantCulture),
@@ -213,15 +215,22 @@ SELECT Log_ID AS logId, Trace_ID AS traceId, Op_Type AS opType, Target_Table AS 
         return text.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + text + "\"" : text;
     }
 
+    /// <summary>消费模式文案：与系统参数 MODE_SF 一致（0记次/1记份/2键值/3金额/4菜谱/5时长/6自定义单价/255餐别模式）。</summary>
     internal static string ConsumeModeText(int mode) => mode switch
     {
-        0 => "记次", 1 => "记份", 2 => "键值", 3 => "金额", 4 => "计时", _ => "模式" + mode,
+        0 => "记次", 1 => "记份", 2 => "键值", 3 => "金额",
+        4 => "菜谱", 5 => "时长", 6 => "自定义单价", 255 => "餐别模式",
+        _ => "模式" + mode,
     };
 
-    /// <summary>Data_Type 标签按 CS 口径展示；BS_Biz_Type 非空时前缀说明来源（文档 2.3 / Q01）。</summary>
+    /// <summary>
+    /// Data_Type 标签按 CS 权威语义展示（uSession.pas / uCorrectConsume.pas / uSFConsumeRpt.pas）：
+    /// 0正常消费 / 1手工补消费 / 2硬件纠错 / 3软件纠错 / 4纠错后消费 / 5假写卡 / 7未结算时长。
+    /// BS_Biz_Type 单独表示 BS 侧业务来源，不与 Data_Type 混用。
+    /// </summary>
     internal static string DataTypeText(int dataType) => dataType switch
     {
-        0 => "正常消费", 1 => "纠错", 2 => "纠错/补消费", 3 => "纠错冲销", 4 => "补消费", 8 => "假写卡", 13 => "纠错假写卡",
+        0 => "正常消费", 1 => "手工补消费", 2 => "硬件纠错", 3 => "软件纠错", 4 => "纠错后消费", 5 => "假写卡", 7 => "未结算时长",
         _ => "类型" + dataType,
     };
 
@@ -331,6 +340,14 @@ SELECT Log_ID AS logId, Trace_ID AS traceId, Op_Type AS opType, Target_Table AS 
             where += " AND c.System_No = @systemNo";
             parameters.Add(SqlSession.P("@systemNo", ConsumeBiz.Trim(query.systemNo)));
         }
+        // 部门（含下级）：用 EXISTS 子查询，避免 COUNT/Sum 查询未 join ST_Department 时报错。
+        // deptNo 为部门编号，LIKE 'deptNo%' 自动覆盖所有下级部门。
+        if (!string.IsNullOrWhiteSpace(query.deptNo))
+        {
+            where += " AND EXISTS (SELECT 1 FROM dbo.ST_Person sp LEFT JOIN dbo.ST_Department sd ON sd.Dept_ID = sp.Dept_ID" +
+                     " WHERE sp.Person_ID = c.Person_ID AND sd.Dept_No LIKE @deptLike)";
+            parameters.Add(SqlSession.P("@deptLike", ConsumeBiz.Trim(query.deptNo) + "%"));
+        }
         return null;
     }
 
@@ -358,11 +375,15 @@ SELECT COUNT(1) AS total,
 
 public class ConsumeRecordQuery
 {
+    [System.Text.Json.Serialization.JsonConverter(typeof(PsnMgrService.Services.FlexibleDateTimeConverter))]
     public DateTime? beginTime { get; set; }
+    [System.Text.Json.Serialization.JsonConverter(typeof(PsnMgrService.Services.FlexibleDateTimeConverter))]
     public DateTime? endTime { get; set; }
     /// <summary>consume（默认，按消费时间）/ download（按上传时间）</summary>
     public string? timeMode { get; set; }
     public string? keyword { get; set; }
+    /// <summary>部门编号（含下级），后端按 Dept_No LIKE 'deptNo%' 过滤</summary>
+    public string? deptNo { get; set; }
     public string? personNo { get; set; }
     public int? personId { get; set; }
     public string? mocNo { get; set; }

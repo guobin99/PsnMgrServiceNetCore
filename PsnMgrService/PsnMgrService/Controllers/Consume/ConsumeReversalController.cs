@@ -25,8 +25,8 @@ public class ConsumeReversalController : ControllerBase
     /// <summary>GET api/consume/reversal/exceptions：异常清单，服务端按规则算类型标签（不改库）。</summary>
     [HttpGet("exceptions")]
     [RequirePermission("consume:reversal:view")]
-    public IActionResult Exceptions([FromQuery] string? type, [FromQuery] DateTime? beginTime, [FromQuery] DateTime? endTime,
-        [FromQuery] string? mocNo, [FromQuery] string? cardNo, [FromQuery] int? handleStatus,
+    public IActionResult Exceptions([FromQuery] string? type = null, [FromQuery] DateTime? beginTime = null, [FromQuery] DateTime? endTime = null,
+        [FromQuery] string? mocNo = null, [FromQuery] string? cardNo = null, [FromQuery] int? handleStatus = null,
         [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {
         var db = SqlAccess.Open();
@@ -195,8 +195,8 @@ SELECT e.ID_KEY AS idKey, e.Card_no AS cardNo, e.Consume_Mode AS consumeMode, e.
     /// <summary>GET api/consume/reversal/orders：冲正单列表。</summary>
     [HttpGet("orders")]
     [RequirePermission("consume:reversal:view")]
-    public IActionResult Orders([FromQuery] int? status, [FromQuery] string? keyword, [FromQuery] DateTime? beginTime,
-        [FromQuery] DateTime? endTime, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    public IActionResult Orders([FromQuery] int? status = null, [FromQuery] string? keyword = null, [FromQuery] DateTime? beginTime = null,
+        [FromQuery] DateTime? endTime = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {
         var db = SqlAccess.Open();
         try
@@ -281,12 +281,19 @@ SELECT Log_ID AS logId, Trace_ID AS traceId, Op_Type AS opType, Target_Table AS 
  ORDER BY Log_ID", SqlSession.P("@id", order.reversalNo.GetHashCode()), SqlSession.P("@no", "%" + order.reversalNo + "%"));
 
             var executable = order.status == 1;
+            // IC 卡物理写卡信息（与充值/取款同口径）：真实卡号仅用于写卡校验，界面仍按需脱敏
+            var card = ConsumeCard.Get(db, order.personId);
+            var writeBalance = (card?.cardBalance ?? 0m) + order.fund;
             return Api.Ok(new
             {
                 order,
                 source,
                 logs,
                 executable,
+                cardNoFull = card?.cardNo,
+                requireCardWrite = card != null && ConsumeCardWrite.IsRequired(db, card),
+                isIcCard = card != null && ConsumeCardWrite.IsIcCard(db, card),
+                writeBalance,
                 canApprove = order.status == 0,
                 threshold = ConsumeBiz.ParamDecimal(db, "Consume.Reversal.ApproveThreshold", 500m),
                 timeline = new object[]
@@ -412,7 +419,7 @@ UPDATE dbo.BS_ReversalOrder
     /// <summary>POST api/consume/reversal/orders/{reversalNo}/execute：执行冲正（文档 8.6 四步同事务）。</summary>
     [HttpPost("orders/{reversalNo}/execute")]
     [RequirePermission("consume:reversal:create")]
-    public IActionResult Execute(string reversalNo)
+    public IActionResult Execute(string reversalNo, [FromBody] ConsumeReversalExecuteRequest? request)
     {
         var db = SqlAccess.Open();
         var traceId = ConsumeBiz.TraceId(HttpContext);
@@ -432,6 +439,10 @@ UPDATE dbo.BS_ReversalOrder
             if (card == null) return Api.Fail(409, "40903", "人员卡账户不存在");
             if ((card.cardState ?? 0) != 0) return Api.Fail(409, "40903", "卡状态异常，不能冲正");
 
+            // IC 卡资金安全：必须先写物理卡且卡号匹配，才允许记账（与充值/取款同口径）
+            if (!ConsumeCardWrite.Check(db, card, request?.cardWritten ?? false, request?.writeCardNo, out var cwCode, out var cwMsg))
+                return Api.Fail(422, cwCode, cwMsg);
+
             db.Begin();
             try
             {
@@ -446,23 +457,26 @@ UPDATE dbo.BS_ReversalOrder
                 }
 
                 // 2. 反向流水（Data_Type=3、BS_Biz_Type=4、Trace 指向冲正单）
+                // 字段口径：Before_Fund=本条流水消费金额（冲销为负）；Card_Balance=回退后卡上余额（IC 取 IC_Balance+refund，ID 取库余额）；DB_Balance=回退后库余额
                 var smallRefund = ConsumeBiz.SmallAccountRefund(order.fund, source.smallAccount);
+                var dbBalanceAfter = card.cardBalance + order.fund;
+                var cardBalanceAfter = ConsumeCardWrite.IsIcCard(db, card) ? (card.icBalance ?? 0m) + order.fund : dbBalanceAfter;
                 db.Exec(@"
 INSERT INTO dbo.XF_Consume
       (Person_ID, System_No, Consume_Mode, Consume_Time, Consume_Fund, Before_Fund, Consume_Copy, Consume_TimeLen,
        Consume_Capacity, Repast_No, Ware_ID, MOC_No, COM_No, Card_Balance, DB_Balance, Card_SmallAccount,
        Data_Type, Remark, BS_Biz_Type, BS_Op_User)
-VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance, 0, 0, 0, @repast, @ware, @moc, NULL,
-        @after, @after, @smallAfter, 3, @remark, 4, @user)",
+VALUES (@person, @system, @mode, GETDATE(), -@fund, -@fund, 0, 0, 0, @repast, @ware, @moc, NULL,
+        @cardBalanceAfter, @dbBalanceAfter, @smallAfter, 3, @remark, 4, @user)",
                     SqlSession.P("@person", order.personId),
                     SqlSession.P("@system", source.systemNo ?? "SF"),
                     SqlSession.P("@mode", source.consumeMode),
                     SqlSession.P("@fund", order.fund),
-                    SqlSession.P("@balance", card.cardBalance),
+                    SqlSession.P("@cardBalanceAfter", cardBalanceAfter),
+                    SqlSession.P("@dbBalanceAfter", dbBalanceAfter),
                     SqlSession.P("@repast", source.repastNo),
                     SqlSession.P("@ware", source.wareId),
                     SqlSession.P("@moc", source.mocNo),
-                    SqlSession.P("@after", card.cardBalance + order.fund),
                     SqlSession.P("@smallAfter", (card.smallBalance ?? 0m) + smallRefund),
                     SqlSession.P("@remark", ConsumeBiz.Cut(reversalNo, 20)),
                     SqlSession.P("@user", ConsumeBiz.Cut(CurrentUser, 20)));
@@ -480,7 +494,7 @@ VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance, 0, 0, 0, @repast, 
 
                 ConsumeBizLog.Write(db, traceId, ConsumeBizLog.OpReversal, "BS_ReversalOrder", reversalNo.GetHashCode(),
                     before: new { status = 1, sourceId = source.idKey, cardBalance = card.cardBalance },
-                    after: new { status = 2, newId = execId, reversalNo, fund = order.fund, smallRefund, cardBalance = after },
+                    after: new { status = 2, newId = execId, reversalNo, fund = order.fund, smallRefund, cardBalance = after, cardWritten = request?.cardWritten ?? false },
                     fundDelta: order.fund,
                     balanceAfter: after == null ? null : (decimal?)Convert.ToDecimal(after, CultureInfo.InvariantCulture),
                     operatorNo: CurrentUser, remark: "执行冲正");
@@ -714,6 +728,13 @@ public class ConsumeReversalDecisionRequest
 {
     public bool? approved { get; set; }
     public string? approveRemark { get; set; }
+}
+
+/// <summary>执行冲正的可选请求体：IC 卡写卡凭据（兼容旧的空 body 调用）。</summary>
+public class ConsumeReversalExecuteRequest
+{
+    public bool cardWritten { get; set; }
+    public string? writeCardNo { get; set; }
 }
 
 public static class ConsumeReversalReason

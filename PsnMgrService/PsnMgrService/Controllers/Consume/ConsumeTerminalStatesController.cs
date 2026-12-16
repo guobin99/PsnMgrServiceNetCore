@@ -81,7 +81,8 @@ SELECT m.MOC_No AS mocNo, m.MOC_Name AS mocName, m.Area_No AS areaNo, a.Area_Nam
 
         var items = db.Query<ConsumeMocStateRow>(SelectSql + where + " ORDER BY LEN(m.MOC_No), m.MOC_No",
             parameters.ToArray());
-        foreach (var item in items) Fill(item);
+        var modeLabels = ConsumeModeCatalog.Load(db).ToDictionary(item => item.value, item => item.label);
+        foreach (var item in items) Fill(item, modeLabels);
 
         var keep = ConsumeCollectLog.KeepMinutes(db);
         var logSwitch = db.Scalar("SELECT TOP 1 Config_Value FROM dbo.BS_SysConfig WHERE Config_Key = 'ISSHOWXFLOG'") as string;
@@ -117,7 +118,7 @@ SELECT m.MOC_No AS mocNo, m.MOC_Name AS mocName, m.Area_No AS areaNo, a.Area_Nam
         using var db = SqlAccess.Open();
         var row = db.QuerySingle<ConsumeMocStateRow>(SelectSql + " AND m.MOC_No = @no", SqlSession.P("@no", no));
         if (row == null) return Api.Fail(404, "40404", "终端不存在或不属于消费子系统");
-        Fill(row);
+        Fill(row, ConsumeModeCatalog.Load(db).ToDictionary(item => item.value, item => item.label));
 
         var recent = db.Query<ConsumeCollectLogRow>(@"
 SELECT TOP 20 Id_Key AS idKey, Log_DateTime AS logTime, Log_Msg AS message
@@ -456,7 +457,7 @@ SELECT COUNT(1) FROM dbo.ST_MOC
         return $"{address.host}:{address.port.ToString(CultureInfo.InvariantCulture)}（{address.source}）";
     }
 
-    private static void Fill(ConsumeMocStateRow item)
+    private static void Fill(ConsumeMocStateRow item, Dictionary<int, string> modeLabels)
     {
         item.useTypeLabel = ConsumeMoc.Label(item.useType);
         item.commStatusText = item.commStatus == 1 ? "联机" : "脱机";
@@ -473,14 +474,9 @@ SELECT COUNT(1) FROM dbo.ST_MOC
             5 => "待人工",
             _ => "未知",
         };
-        item.consumeModeText = item.consumeMode switch
-        {
-            0 => "记次",
-            1 => "记份",
-            2 => "键值",
-            3 => "金额",
-            _ => "未知",
-        };
+        if (!modeLabels.TryGetValue(item.consumeMode, out var modeText))
+            modeText = "模式" + item.consumeMode.ToString(CultureInfo.InvariantCulture);
+        item.consumeModeText = modeText;
         item.busy = item.runningJobs > 0 || MocJob.IsBusy(item.commContent);
         item.busyText = item.runningJobs > 0 ? "下发中" : (MocJob.IsBusy(item.commContent) ? "CS 端操作中" : null);
         item.staleState = item.lastStateTime.HasValue && item.lastStateTime.Value < DateTime.Now.AddDays(-3);

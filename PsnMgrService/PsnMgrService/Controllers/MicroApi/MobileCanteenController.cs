@@ -348,11 +348,12 @@ ORDER BY t.Type_Name, i.Ware_Name";
                 Consume_Mode = 20,
                 Consume_Time = now,
                 Consume_Fund = total,
-                Before_Fund = before,
+                Before_Fund = total,
                 Repast_No = req.repastNo,
                 MOC_No = "WXH5",
                 COM_No = orderNo,          // COM_No 为订单号
-                Card_Balance = card.Card_Balance,
+                Card_Balance = card.Card_Balance,   // 线上订餐无物理 IC 卡，按 ID 卡口径：卡上余额=库余额
+                DB_Balance = card.Card_Balance,
                 Data_Type = 0,
                 Remark = "微信订餐扣款",
                 OrderID = orderNo
@@ -587,10 +588,11 @@ ORDER BY t.Type_Name, i.Ware_Name";
                 Consume_Mode = 21,
                 Consume_Time = DateTime.Now,
                 Consume_Fund = -o.Order_Fund.Value,
-                Before_Fund = before,
+                Before_Fund = -o.Order_Fund.Value,
                 Repast_No = o.Repast_No,
                 MOC_No = "WXH5",
-                Card_Balance = card.Card_Balance,
+                Card_Balance = card.Card_Balance,   // 线上订餐按 ID 卡口径：卡上余额=库余额
+                DB_Balance = card.Card_Balance,
                 Data_Type = 1,
                 Remark = "微信取消订餐退款",
                 OrderID = o.Order_No

@@ -1,4 +1,4 @@
-﻿using System.Globalization;
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using PsnMgrService.Services;
 
@@ -6,8 +6,9 @@ namespace PsnMgrService.Controllers.Consume;
 
 /// <summary>
 /// 手工补消费（文档第六章，菜单 900223）。与 CS 的 fnSaveEdit 有意不同：
-/// CS 直接改原流水金额，BS 新增一条补录流水（Data_Type=4、BS_Biz_Type=2）并可撤销，
+/// CS 直接改原流水金额，BS 新增一条补录流水（Data_Type=1 手工补消费、BS_Biz_Type=2）并可撤销，
 /// 目的是可审计、可撤销、可对账；参数 Consume.Manual.SeparateRow 可关闭独立成行（Q05）。
+/// Data_Type 按 CS 权威语义：1=手工补消费（uSession.pas），撤销补录同为补消费类，用负金额冲销。
 /// </summary>
 [Route("api/consume/manual")]
 [ApiController]
@@ -18,7 +19,7 @@ public class ConsumeManualController : ControllerBase
     /// <summary>GET api/consume/manual/options：人员、餐别、机号、商品四组联动选项（一次返回，避免前端串行四次）。</summary>
     [HttpGet("options")]
     [RequirePermission("consume:manual:view")]
-    public IActionResult Options([FromQuery] string? keyword, [FromQuery] int? personId, [FromQuery] string? areaNo)
+    public IActionResult Options([FromQuery] string? keyword = null, [FromQuery] string? wareKeyword = null, [FromQuery] int? personId = null, [FromQuery] string? areaNo = null)
     {
         var db = SqlAccess.Open();
         try
@@ -53,13 +54,15 @@ SELECT m.MOC_No AS mocNo, m.MOC_Name AS mocName, m.Area_No AS areaNo, a.Area_Nam
  ORDER BY LEN(m.MOC_No), m.MOC_No",
                 SqlSession.P("@area", ConsumeBiz.Trim(areaNo)));
 
+            // 商品搜索独立用 wareKeyword：人员搜索的 keyword 不能连带过滤商品，否则选人/读卡后商品下拉会空
+            var wareKey = ConsumeBiz.Trim(wareKeyword);
             var wares = db.Query<ConsumeManualWareRow>(@"
 SELECT TOP 200 w.Ware_ID AS wareId, w.Ware_No AS wareNo, w.Ware_Name AS wareName,
        ISNULL(w.Ware_Price, 0) AS warePrice, w.Ware_Unit AS wareUnit, w.System_No AS systemNo
   FROM dbo.XF_WareInfo w
- WHERE (@key = '' OR w.Ware_No LIKE @like OR w.Ware_Name LIKE @like)
+ WHERE (@wareKey = '' OR w.Ware_No LIKE @wareLike OR w.Ware_Name LIKE @wareLike)
  ORDER BY w.System_No, w.Ware_No",
-                SqlSession.P("@key", key), SqlSession.P("@like", "%" + key + "%"));
+                SqlSession.P("@wareKey", wareKey), SqlSession.P("@wareLike", "%" + wareKey + "%"));
 
             ConsumeManualPersonRow? person = null;
             if (personId.HasValue)
@@ -72,6 +75,11 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
   LEFT JOIN dbo.ST_Department d ON d.Dept_ID = p.Dept_ID
   LEFT JOIN dbo.ST_Card c ON c.Person_ID = p.Person_ID
  WHERE p.Person_ID = @id", SqlSession.P("@id", personId.Value));
+
+            // 卡类型（IC / ID）供前端标注并提示需写卡，判定口径与后端 ConsumeCardWrite.IsIcCard 一致
+            var globalIc = CardBiz.IsIcCardType(CardBiz.CardInfoCardType(db));
+            foreach (var item in persons) item.isIcCard = CardBiz.IsIcCardType(item.typeNo) || globalIc;
+            if (person != null) person.isIcCard = CardBiz.IsIcCardType(person.typeNo) || globalIc;
 
             return Api.Ok(new
             {
@@ -100,21 +108,32 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
         var db = SqlAccess.Open();
         try
         {
-            var error = Build(db, request, out var card, out var fund, out var mocLimit, out var repastName, out var wareName, out var dup);
+            var error = Build(db, request, out var card, out var fund, out var mocLimit, out var repastName, out var repastNo, out var wareName, out var dup);
             if (error != null) return error;
 
             var after = card!.cardBalance - fund;
             var warn = ConsumeBiz.ParamDecimal(db, "Consume.Manual.WarnBalance", 20m);
+            var isIc = ConsumeCardWrite.IsIcCard(db, card);
+            // 写卡应写入的卡内余额：IC 卡取库内 IC_Balance（上次交易后卡内余额）扣减本次金额
+            var writeBalance = isIc ? (card.icBalance ?? card.cardBalance) - fund : after;
             return Api.Ok(new
             {
+                personId = card.personId,
                 personNo = card.personNo,
                 personName = card.personName,
                 cardNo = ConsumeBiz.MaskCardNo(card.cardNo),
+                cardNoFull = card.cardNo,
+                isIcCard = isIc,
+                // 手工补消费：IC 卡强制写卡（不跟随 Card.Fund.RequireCardWritten 参数）
+                requireCardWrite = isIc,
+                icBalance = card.icBalance,
+                writeBalance,
                 cardBalance = card.cardBalance,
                 balanceAfter = after,
                 fund,
                 smallDeduct = 0m,
                 mocLimit,
+                repastNo,
                 repastName,
                 wareName,
                 belowWarn = after < warn,
@@ -144,16 +163,19 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
             if (hit != null)
                 return Api.Ok(new { idKey = hit.targetId, traceId, idempotent = true, message = "该请求已处理，返回上次结果" });
 
-            var error = Build(db, request, out var card, out var fund, out _, out var repastName, out var wareName, out var dup);
+            var error = Build(db, request, out var card, out var fund, out _, out var repastName, out var repastNo, out var wareName, out var dup);
             if (error != null) return error;
             if (dup && request.duplicateConfirmed != true)
                 return Api.Fail(409, "40905", "疑似重复补录，请确认后再提交");
 
+            // IC 卡强制写卡：必须先写物理卡且卡号匹配，才允许记账（与充值/取款/纠错同口径）
+            if (!ConsumeCardWrite.CheckForceIc(db, card!, request.cardWritten == true, request.writeCardNo, out var cwCode, out var cwMsg))
+                return Api.Fail(422, cwCode, cwMsg);
+
+            // 原因类型/说明的合法性已由 Build 校验（preview 与 submit 同口径）
             var reasonType = request.reasonType ?? 0;
-            var reasonName = ConsumeManualReason.Name(reasonType);
-            if (reasonName == null) return Api.BadRequest("请选择补录原因类型");
+            var reasonName = ConsumeManualReason.Name(reasonType) ?? "其他";
             var reason = ConsumeBiz.Trim(request.reason);
-            if (reason.Length == 0) return Api.BadRequest("请填写补录原因说明");
 
             var mode = request.consumeMode ?? 3;
             var consumeTime = request.consumeTime ?? DateTime.Now;
@@ -181,27 +203,30 @@ SELECT p.Person_ID AS personId, p.Person_No AS personNo, p.Person_Name AS person
                     return Api.Fail(409, "40905", $"补录后余额将为负（当前 {locked.cardBalance:0.00} 元），不允许补录");
                 }
 
+                // 字段口径：Before_Fund=本条流水消费金额；Card_Balance=消费后卡上余额（IC 取 IC_Balance-fund，ID 取库余额）；DB_Balance=消费后库余额
+                var dbBalanceAfter = locked.cardBalance - fund;
+                var cardBalanceAfter = ConsumeCardWrite.IsIcCard(db, locked) ? (locked.icBalance ?? 0m) - fund : dbBalanceAfter;
                 db.Exec(@"
 INSERT INTO dbo.XF_Consume
       (Person_ID, System_No, Consume_Mode, Consume_Time, Consume_Fund, Before_Fund,
        Consume_Copy, Consume_TimeLen, Consume_Capacity, Repast_No, Ware_ID, MOC_No, COM_No,
        Card_Balance, DB_Balance, Card_SmallAccount, Data_Type, Remark, BS_Biz_Type, BS_Op_User)
-VALUES (@person, @system, @mode, @time, @fund, @balance,
+VALUES (@person, @system, @mode, @time, @fund, @fund,
         @copy, @timeLen, @capacity, @repast, @ware, @moc, NULL,
-        @after, @after, 0, 4, @remark, 2, @user)",
+        @cardBalanceAfter, @dbBalanceAfter, 0, 1, @remark, 2, @user)",
                     SqlSession.P("@person", locked.personId),
                     SqlSession.P("@system", ConsumeBiz.Trim(request.systemNo).Length == 0 ? "SF" : ConsumeBiz.Trim(request.systemNo)),
                     SqlSession.P("@mode", mode),
                     SqlSession.P("@time", consumeTime),
                     SqlSession.P("@fund", fund),
-                    SqlSession.P("@balance", locked.cardBalance),
+                    SqlSession.P("@cardBalanceAfter", cardBalanceAfter),
+                    SqlSession.P("@dbBalanceAfter", dbBalanceAfter),
                     SqlSession.P("@copy", copy),
                     SqlSession.P("@timeLen", timeLen),
                     SqlSession.P("@capacity", capacity),
-                    SqlSession.P("@repast", ConsumeBiz.Cut(request.repastNo, 3)),
+                    SqlSession.P("@repast", ConsumeBiz.Cut(repastNo, 3)),
                     SqlSession.P("@ware", request.wareId),
                     SqlSession.P("@moc", ConsumeBiz.Cut(request.mocNo, 6)),
-                    SqlSession.P("@after", locked.cardBalance - fund),
                     SqlSession.P("@remark", ConsumeBiz.Cut(reasonName, 20)),
                     SqlSession.P("@user", ConsumeBiz.Cut(CurrentUser, 20)));
 
@@ -230,9 +255,10 @@ VALUES (@order, @person, @time, @moc, @ware, @copies, @price, @price, @fund, @re
                     before: new { cardBalance = locked.cardBalance, smallBalance = locked.smallBalance },
                     after: new
                     {
-                        idKey, fund, cardBalance = after, mode, consumeTime, repastNo = request.repastNo,
+                        idKey, fund, cardBalance = after, mode, consumeTime, repastNo = repastNo,
                         mocNo = request.mocNo, wareId = request.wareId, reasonType, reasonName, reason,
                         duplicateConfirmed = dup && request.duplicateConfirmed == true,
+                        cardWritten = request.cardWritten == true, writeCardNo = request.writeCardNo,
                     },
                     fundDelta: -fund, balanceAfter: after == null ? null : (decimal?)Convert.ToDecimal(after, CultureInfo.InvariantCulture),
                     operatorNo: CurrentUser, remark: reasonName);
@@ -266,8 +292,8 @@ VALUES (@order, @person, @time, @moc, @ware, @copies, @price, @price, @fund, @re
     /// <summary>GET api/consume/manual/records：补录历史（默认近 30 天，含已撤销标记）。</summary>
     [HttpGet("records")]
     [RequirePermission("consume:manual:view")]
-    public IActionResult Records([FromQuery] int? personId, [FromQuery] DateTime? beginTime, [FromQuery] DateTime? endTime,
-        [FromQuery] string? opUser, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
+    public IActionResult Records([FromQuery] int? personId = null, [FromQuery] DateTime? beginTime = null, [FromQuery] DateTime? endTime = null,
+        [FromQuery] string? opUser = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {
         var db = SqlAccess.Open();
         try
@@ -327,10 +353,54 @@ SELECT DISTINCT CONVERT(varchar(20), Target_ID) AS code
         }
     }
 
+    /// <summary>GET api/consume/manual/{idKey}/revoke-preview：撤销补录预览（是否 IC 卡、应写卡余额）。</summary>
+    [HttpGet("{idKey:long}/revoke-preview")]
+    [RequirePermission("consume:manual:view")]
+    public IActionResult RevokePreview(long idKey)
+    {
+        var db = SqlAccess.Open();
+        try
+        {
+            var (row, error) = LoadRevocable(db, idKey);
+            if (error != null) return error;
+
+            var card = ConsumeCard.Get(db, row!.personId);
+            if (card == null) return Api.Fail(409, "40903", "卡账户不存在，无法撤销");
+
+            var refund = row.consumeFund;
+            var after = card.cardBalance + refund;
+            var isIc = ConsumeCardWrite.IsIcCard(db, card);
+            var writeBalance = isIc ? (card.icBalance ?? card.cardBalance) + refund : after;
+            return Api.Ok(new
+            {
+                idKey,
+                personId = card.personId,
+                personNo = card.personNo,
+                personName = card.personName,
+                cardNo = ConsumeBiz.MaskCardNo(card.cardNo),
+                cardNoFull = card.cardNo,
+                consumeTime = row.consumeTime,
+                consumeFund = row.consumeFund,
+                refundFund = refund,
+                cardBalance = card.cardBalance,
+                balanceAfter = after,
+                isIcCard = isIc,
+                // 手工补消费撤销：IC 卡强制写卡（不跟随 Card.Fund.RequireCardWritten 参数）
+                requireCardWrite = isIc,
+                icBalance = card.icBalance,
+                writeBalance,
+            });
+        }
+        finally
+        {
+            db.Dispose();
+        }
+    }
+
     /// <summary>POST api/consume/manual/{idKey}/revoke：撤销补录（写负数记录、加回余额、留痕）。</summary>
     [HttpPost("{idKey:long}/revoke")]
     [RequirePermission("consume:manual:create")]
-    public IActionResult Revoke(long idKey)
+    public IActionResult Revoke(long idKey, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] ConsumeManualRevokeRequest? request)
     {
         var db = SqlAccess.Open();
         var traceId = ConsumeBiz.TraceId(HttpContext);
@@ -339,14 +409,14 @@ SELECT DISTINCT CONVERT(varchar(20), Target_ID) AS code
             var hit = ConsumeBizLog.FindSuccess(db, traceId, ConsumeBizLog.OpManual);
             if (hit != null) return Api.Ok(new { idKey, traceId, idempotent = true, message = "该请求已处理" });
 
-            var row = db.QuerySingle<ConsumeFlowRow>(ConsumeFlow.SelectSql + " WHERE c.ID_KEY = @id", SqlSession.P("@id", idKey));
-            if (row == null) return Api.NotFound("补录记录不存在");
-            if (row.bizType != 2) return Api.Fail(409, "40906", "只有手工补录取的记录可以撤销");
-            if (row.consumeFund <= 0) return Api.BadRequest("该记录不是补录流水");
+            var (row, loadError) = LoadRevocable(db, idKey);
+            if (loadError != null) return loadError;
 
-            var already = db.ScalarInt(@"SELECT COUNT(1) FROM dbo.BS_BizOpLog
- WHERE Op_Type = 2 AND Result = 1 AND Remark = N'撤销补录' AND Target_ID = @id", SqlSession.P("@id", idKey));
-            if (already > 0) return Api.Fail(409, "40901", "该补录已撤销，不能重复撤销");
+            // IC 卡强制写卡：必须先写物理卡且卡号匹配，才允许撤销冲回
+            var previewCard = ConsumeCard.Get(db, row!.personId);
+            if (previewCard == null) return Api.Fail(409, "40903", "卡账户不存在，无法撤销");
+            if (!ConsumeCardWrite.CheckForceIc(db, previewCard, request?.cardWritten == true, request?.writeCardNo, out var cwCode, out var cwMsg))
+                return Api.Fail(422, cwCode, cwMsg);
 
             db.Begin();
             try
@@ -358,23 +428,26 @@ SELECT DISTINCT CONVERT(varchar(20), Target_ID) AS code
                     return Api.Fail(409, "40903", "卡账户不存在，无法撤销");
                 }
 
+                // 字段口径：Before_Fund=本条流水消费金额（冲销为负）；Card_Balance=回退后卡上余额（IC 取 IC_Balance+refund，ID 取库余额）；DB_Balance=回退后库余额
+                var dbBalanceAfter = card.cardBalance + row.consumeFund;
+                var cardBalanceAfter = ConsumeCardWrite.IsIcCard(db, card) ? (card.icBalance ?? 0m) + row.consumeFund : dbBalanceAfter;
                 db.Exec(@"
 INSERT INTO dbo.XF_Consume
       (Person_ID, System_No, Consume_Mode, Consume_Time, Consume_Fund, Before_Fund,
        Consume_Copy, Consume_TimeLen, Consume_Capacity, Repast_No, Ware_ID, MOC_No, COM_No,
        Card_Balance, DB_Balance, Card_SmallAccount, Data_Type, Remark, BS_Biz_Type, BS_Op_User)
-VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance,
+VALUES (@person, @system, @mode, GETDATE(), -@fund, -@fund,
         0, 0, 0, @repast, @ware, @moc, NULL,
-        @after, @after, 0, 4, N'撤销补录', 2, @user)",
+        @cardBalanceAfter, @dbBalanceAfter, 0, 1, N'撤销补录', 2, @user)",
                     SqlSession.P("@person", row.personId),
                     SqlSession.P("@system", row.systemNo ?? "SF"),
                     SqlSession.P("@mode", row.consumeMode),
                     SqlSession.P("@fund", row.consumeFund),
-                    SqlSession.P("@balance", card.cardBalance),
+                    SqlSession.P("@cardBalanceAfter", cardBalanceAfter),
+                    SqlSession.P("@dbBalanceAfter", dbBalanceAfter),
                     SqlSession.P("@repast", row.repastNo),
                     SqlSession.P("@ware", row.wareId),
                     SqlSession.P("@moc", row.mocNo),
-                    SqlSession.P("@after", card.cardBalance + row.consumeFund),
                     SqlSession.P("@user", ConsumeBiz.Cut(CurrentUser, 20)));
 
                 var revokeId = db.ScalarInt("SELECT CAST(SCOPE_IDENTITY() AS BIGINT)");
@@ -383,7 +456,7 @@ VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance,
 
                 ConsumeBizLog.Write(db, traceId, ConsumeBizLog.OpManual, "XF_Consume", idKey,
                     before: new { idKey, consumeFund = row.consumeFund, cardBalance = card.cardBalance },
-                    after: new { newId = revokeId, refundFund = row.consumeFund, cardBalance = after },
+                    after: new { newId = revokeId, refundFund = row.consumeFund, cardBalance = after, cardWritten = request?.cardWritten == true, writeCardNo = request?.writeCardNo },
                     fundDelta: row.consumeFund, balanceAfter: after == null ? null : (decimal?)Convert.ToDecimal(after, CultureInfo.InvariantCulture),
                     operatorNo: CurrentUser, remark: "撤销补录");
 
@@ -407,11 +480,25 @@ VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance,
 
     /* ---------------- 内部实现 ---------------- */
 
+    /// <summary>撤销前置校验：记录存在、属于手工补录、金额为正、尚未撤销。preview 与 submit 共用。</summary>
+    private (ConsumeFlowRow? row, ObjectResult? error) LoadRevocable(SqlSession db, long idKey)
+    {
+        var row = db.QuerySingle<ConsumeFlowRow>(ConsumeFlow.SelectSql + " WHERE c.ID_KEY = @id", SqlSession.P("@id", idKey));
+        if (row == null) return (null, Api.NotFound("补录记录不存在"));
+        if (row.bizType != 2) return (null, Api.Fail(409, "40906", "只有手工补录取的记录可以撤销"));
+        if (row.consumeFund <= 0) return (null, Api.BadRequest("该记录不是补录流水"));
+
+        var already = db.ScalarInt(@"SELECT COUNT(1) FROM dbo.BS_BizOpLog
+ WHERE Op_Type = 2 AND Result = 1 AND Remark = N'撤销补录' AND Target_ID = @id", SqlSession.P("@id", idKey));
+        if (already > 0) return (null, Api.Fail(409, "40901", "该补录已撤销，不能重复撤销"));
+        return (row, null);
+    }
+
     /// <summary>补录的公共校验（V0601–V0607）。preview 与 submit 共用，保证两边口径一致。</summary>
     private static ObjectResult? Build(SqlSession db, ConsumeManualRequest request,
-        out ConsumeCardRow? card, out decimal fund, out decimal mocLimit, out string? repastName, out string? wareName, out bool duplicate)
+        out ConsumeCardRow? card, out decimal fund, out decimal mocLimit, out string? repastName, out string? repastNo, out string? wareName, out bool duplicate)
     {
-        card = null; fund = 0m; mocLimit = 99999m; repastName = null; wareName = null; duplicate = false;
+        card = null; fund = 0m; mocLimit = 99999m; repastName = null; repastNo = null; wareName = null; duplicate = false;
 
         if (request.personId is not > 0) return Api.BadRequest("请先选择人员");
         fund = request.fund ?? 0m;
@@ -420,8 +507,16 @@ VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance,
 
         var mode = request.consumeMode ?? 3;
         if (mode is not (0 or 1 or 2 or 3 or 4)) return Api.BadRequest("消费模式非法");
-        if (!string.IsNullOrWhiteSpace(request.mocNo) && ConsumeBiz.Trim(request.mocNo).Length == 0)
+        // 机号/preview/submit 一致：必须选机号（用于限额校验与流水留痕）
+        if (ConsumeBiz.Trim(request.mocNo).Length == 0)
             return Api.BadRequest("请选择机号");
+
+        // 补记原因与原因说明：preview 与 submit 共用同一校验，避免预览通过、提交才报错
+        var reasonType = request.reasonType ?? 0;
+        if (ConsumeManualReason.Name(reasonType) == null) return Api.BadRequest("请选择补录原因类型");
+        var reasonText = ConsumeBiz.Trim(request.reason);
+        if (reasonText.Length == 0) return Api.BadRequest("请填写补录原因说明");
+        if (reasonText.Length > 200) return Api.BadRequest("补录原因说明不能超过 200 个字");
 
         var consumeTime = request.consumeTime ?? DateTime.Now;
         var settleDate = ConsumeBiz.SettleDate(db);
@@ -442,9 +537,12 @@ VALUES (@person, @system, @mode, GETDATE(), -@fund, @balance,
             if (fund > mocLimit) return Api.BadRequest($"补录金额不得超过该机单笔限额 {mocLimit:0.00} 元");
         }
 
-        if (!string.IsNullOrWhiteSpace(request.repastNo))
+        // 餐别可不填：不填时按当前时段取默认餐别（与选项接口 defaultRepastNo 同口径）
+        repastNo = ConsumeBiz.Trim(request.repastNo);
+        if (repastNo.Length == 0) repastNo = DefaultRepast(db);
+        if (!string.IsNullOrWhiteSpace(repastNo))
             repastName = db.Scalar("SELECT TOP 1 Repast_Name FROM dbo.SF_Repast WHERE Repast_No = @no",
-                SqlSession.P("@no", ConsumeBiz.Trim(request.repastNo))) as string;
+                SqlSession.P("@no", repastNo)) as string;
 
         if (request.wareId.HasValue)
         {
@@ -492,6 +590,8 @@ public class ConsumeManualRequest
     public int? personId { get; set; }
     public string? systemNo { get; set; }
     public int? consumeMode { get; set; }
+    // 兼容 "YYYY-MM-DD HH:mm:ss"（前端 DatePicker 常用格式）与 ISO 8601，避免模型绑定失败返回无 message 的 400
+    [System.Text.Json.Serialization.JsonConverter(typeof(FlexibleDateTimeConverter))]
     public DateTime? consumeTime { get; set; }
     public decimal? fund { get; set; }
     public int? consumeCopy { get; set; }
@@ -504,6 +604,18 @@ public class ConsumeManualRequest
     public int? reasonType { get; set; }
     public string? reason { get; set; }
     public bool? duplicateConfirmed { get; set; }
+    /// <summary>IC 卡是否已写物理卡（手工补消费 IC 卡强制写卡）。</summary>
+    public bool? cardWritten { get; set; }
+    /// <summary>写卡时读到的真实卡号（防拿错卡）。</summary>
+    public string? writeCardNo { get; set; }
+}
+
+public class ConsumeManualRevokeRequest
+{
+    /// <summary>IC 卡是否已写物理卡（撤销补录加回余额后写卡）。</summary>
+    public bool? cardWritten { get; set; }
+    /// <summary>写卡时读到的真实卡号（防拿错卡）。</summary>
+    public string? writeCardNo { get; set; }
 }
 
 public class ConsumeManualPersonRow
@@ -518,6 +630,8 @@ public class ConsumeManualPersonRow
     public decimal cardBalance { get; set; }
     public decimal? smallBalance { get; set; }
     public int? cardState { get; set; }
+    /// <summary>是否 IC 卡（选项列表展示与“需写卡”提示用，非数据库列）。</summary>
+    public bool isIcCard { get; set; }
 }
 
 public class ConsumeManualRepastRow

@@ -105,19 +105,16 @@ SELECT m.MOC_No AS mocNo, m.MOC_Name AS mocName, m.System_No AS systemNo, m.Area
  ORDER BY LEN(m.MOC_No), m.MOC_No", parameters.ToArray());
 
         var list = items.Skip((page - 1) * pageSize).Take(pageSize).ToList();
-        foreach (var item in list) FillDerived(item);
+        var sfModes = ConsumeModeCatalog.Values(db);
+        foreach (var item in list) FillDerived(item, sfModes);
 
         return Api.Ok(new
         {
             total,
             items = list,
             useTypes = UseTypes.Select(item => new { value = item.useType, label = item.label }),
-            modeCapabilities = ConsumeMoc.ModeCapabilities(),
-            modeOptions = new[]
-            {
-                new { value = 0, label = "记次" }, new { value = 1, label = "记份" },
-                new { value = 2, label = "键值" }, new { value = 3, label = "金额" },
-            },
+            modeCapabilities = ConsumeModeCatalog.Capabilities(db),
+            modeOptions = ConsumeModeCatalog.Options(db),
         });
     }
 
@@ -154,6 +151,19 @@ SELECT m.MOC_No AS mocNo, m.MOC_Name AS mocName, m.System_No AS systemNo, m.Area
         });
     }
 
+    /// <summary>GET api/consume/mode-options：MODE_SF 模式目录，供流水筛选等页面共用。</summary>
+    [HttpGet("mode-options")]
+    [RequirePermission("consume:record:view", "consume:mode:view", "consume:terminal:view", "consume:biometric:view")]
+    public IActionResult ModeOptions()
+    {
+        using var db = SqlAccess.Open();
+        return Api.Ok(new
+        {
+            options = ConsumeModeCatalog.Options(db),
+            capabilities = ConsumeModeCatalog.Capabilities(db),
+        });
+    }
+
     /// <summary>GET api/consume/terminals/{mocNo}：终端详情，含扩展信息与引用摘要。</summary>
     [HttpGet("terminals/{mocNo}")]
     [RequirePermission("consume:terminal:view")]
@@ -164,13 +174,13 @@ SELECT m.MOC_No AS mocNo, m.MOC_Name AS mocName, m.System_No AS systemNo, m.Area
         var row = db.QuerySingle<ConsumeTerminalRow>(SelectSql + " WHERE m.MOC_No = @no", SqlSession.P("@no", no));
         if (row == null) return Api.Fail(404, "40404", "终端不存在，可能已被他人删除");
 
-        FillDerived(row);
+        FillDerived(row, ConsumeModeCatalog.Values(db));
         return Api.Ok(new
         {
             row,
             references = ConsumeRef.MocRefs(db, no),
             modeCount = row.modeCount,
-            allowedModes = AllowedModes(row.kqUseType),
+            allowedModes = ConsumeModeCatalog.AllowedModes(db, row.kqUseType),
             lastSync = db.QuerySingle<ConsumeSyncItemRow>(@"
 SELECT TOP 1 u.lastTaskNo AS taskNo, u.lastStatus AS status, u.lastTime AS finishTime, u.lastMessage AS errorMsg
   FROM (" + ConsumeLastDownload.UnionSql.Replace("m.MOC_No", "@no") + @") u" +
@@ -246,7 +256,7 @@ VALUES (@no, @name, 'SF', @area, @mocType, @ip, @addr, @com,
             db.Commit();
 
             _audit.Log(HttpContext, "consume-terminal", "create", "terminal", mocNo, null, request);
-            return Api.Ok(new { mocNo, mocName = data.mocName, allowedModes = AllowedModes(data.kqUseType) });
+            return Api.Ok(new { mocNo, mocName = data.mocName, allowedModes = ConsumeModeCatalog.AllowedModes(db, data.kqUseType) });
         }
         catch
         {
@@ -512,8 +522,8 @@ ELSE
 
         if (request.ConsumeMode.HasValue)
         {
-            if (targets.Any(item => !AllowedModes(item.kqUseType).Contains(request.ConsumeMode.Value)))
-                return Api.Fail(409, "40406", "所选范围内有机型不支持该消费模式");
+            if (targets.Any(item => !ConsumeModeCatalog.AllowedModes(db, item.kqUseType).Contains(request.ConsumeMode.Value)))
+                return Api.Fail(409, "40406", "所选范围内有机型不支持该消费模式或该模式不在 MODE_SF 中");
             Set("Consume_Mode", request.ConsumeMode.Value);
         }
         if (request.KeyType.HasValue)
@@ -719,7 +729,7 @@ ELSE
         if (useType >= 2 && useType <= 11 && mocSn.Length == 0)
             return Api.BadRequest("人脸、指纹、掌静脉机型必须填写设备序列号");
 
-        var allowed = AllowedModes(useType);
+        var allowed = ConsumeModeCatalog.AllowedModes(db, useType);
         if (!allowed.Contains(request.ConsumeMode))
             return Api.Fail(409, "40406",
                 $"机型“{UseTypeLabel(useType)}”不支持消费模式 {request.ConsumeMode}，可选：{string.Join("/", allowed)}");
@@ -813,10 +823,6 @@ ELSE
         return null;
     }
 
-    /// <summary>机型能力：0/1/2/3 全支持；人脸与掌静脉（2–6、9–11）只支持记份与金额。</summary>
-    /// <summary>模式可选值按机型分组（文档 V1106 与 Q06）：人脸/手持/掌静脉不支持记次，IC/ID 四种都支持。</summary>
-    private static List<int> AllowedModes(int useType) => ConsumeMoc.AllowedModes(useType).ToList();
-
     private static string UseTypeLabel(int useType) => ConsumeMoc.Label(useType);
 
     private static bool IsValidIp(string value)
@@ -832,11 +838,11 @@ ELSE
         return true;
     }
 
-    private static void FillDerived(ConsumeTerminalRow row)
+    private static void FillDerived(ConsumeTerminalRow row, int[] sfModes)
     {
         row.useTypeLabel = UseTypeLabel(row.kqUseType);
         row.accessText = !string.IsNullOrWhiteSpace(row.ipAddr) ? row.ipAddr : ("485:" + (row.addr485 ?? "-"));
-        row.allowedModes = string.Join("/", AllowedModes(row.kqUseType));
+        row.allowedModes = string.Join("/", ConsumeMoc.AllowedModes(row.kqUseType).Where(sfModes.Contains));
         row.commStatusText = row.commStatus == 1 ? "联机" : "脱机";
         row.busyText = MocJob.IsBusy(row.commContent) ? "CS 端操作中" : null;
         // 页面“下发状态”显示本页最近一次 TERMINAL 下发任务的真实结果，

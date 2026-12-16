@@ -29,7 +29,7 @@ public class CardRechargesController : ControllerBase
     /// <summary>GET api/card/recharges/context：读卡或选人后的上下文数据。</summary>
     [HttpGet("context")]
     [RequirePermission("card:recharge:view")]
-    public IActionResult Context([FromQuery] int personId, [FromQuery] string? cardNo)
+    public IActionResult Context([FromQuery] int personId = 0, [FromQuery] string? cardNo = null)
     {
         using var db = SqlAccess.Open();
         var id = ResolvePersonId(db, personId, cardNo, out var resolveError);
@@ -82,6 +82,14 @@ public class CardRechargesController : ControllerBase
             var beforeError = FundBiz.ParseMoney(request.BeforeBalance, true, out var parsedBefore);
             if (beforeError != null) return Api.Fail(400, "40020", "界面余额" + beforeError);
             clientBefore = parsedBefore;
+        }
+
+        decimal? clientCard = null;
+        if (!string.IsNullOrWhiteSpace(request.CardBalance))
+        {
+            var cardError = FundBiz.ParseMoney(request.CardBalance, true, out var parsedCard);
+            if (cardError != null) return Api.Fail(400, "40020", "卡片余额" + cardError);
+            clientCard = parsedCard;
         }
 
         using var db = SqlAccess.Open();
@@ -138,6 +146,9 @@ public class CardRechargesController : ControllerBase
         if (isIc && requireWritten && !request.CardWritten)
             return Api.Fail(422, "42207", "写卡未完成，不允许记账，请重新读卡写卡");
 
+        // 卡片口径：IC 卡取卡片实读余额；ID 卡或未读卡回退库内余额。库内 before 仍用于记账与余额校验
+        var cardBefore = isIc && clientCard != null ? clientCard.Value : before;
+
         var net = amount - small;
         var voucher = string.IsNullOrWhiteSpace(request.VoucherNo)
             ? FundBiz.VoucherNo(db, "RC")
@@ -152,30 +163,30 @@ public class CardRechargesController : ControllerBase
         db.Begin();
         try
         {
-            // 1 充值流水：Card_Balance 记充值前余额（与 CS 一致，报表据此还原时点余额）
+            // 1 充值流水：Card_Balance 记充值前卡片余额（IC 卡为卡片实读值，ID 卡/未读卡回退库内余额，与 CS 一致）
             var inserted = db.Scalar(@"
 INSERT INTO dbo.ST_SupplyFund (Person_ID, Supply_Date, Supply_Fund, User_No, Card_Balance, Data_Type, Remark)
 OUTPUT INSERTED.ID_KEY
-VALUES (@personId, GETDATE(), @amount, @userNo, @before, 0, @remark)",
+VALUES (@personId, GETDATE(), @amount, @userNo, @cardBefore, 0, @remark)",
                 SqlSession.P("@personId", request.PersonId),
                 SqlSession.P("@amount", amount),
                 SqlSession.P("@userNo", CardBiz.Cut(userNo, 20) ?? string.Empty),
-                SqlSession.P("@before", before),
+                SqlSession.P("@cardBefore", cardBefore),
                 SqlSession.P("@remark", remark));
             flowId = inserted == null ? 0 : Convert.ToInt64(inserted, CultureInfo.InvariantCulture);
 
-            // 2 主账户增加净额；IC 余额同步为「充值前余额 + 净额」（CS 用绝对值覆盖），并带状态条件防并发挂失
+            // 2 主账户增加净额；IC 余额同步为「充值前卡片余额 + 净额」（CS 用绝对值覆盖），并带状态条件防并发挂失
             // 判断是否真的更新到，用「事务内回读余额」而不是 OUTPUT / 受影响行数：
             // ST_Card 上有触发器，SQL Server 禁止带触发器的表用不带 INTO 的 OUTPUT，
             // 而 ExecuteNonQuery 的返回值又会被触发器叠加成 2 或 -1，跟 1 比较必然误报。
             db.Exec(@"
 UPDATE dbo.ST_Card
    SET Card_Balance = ISNULL(Card_Balance, 0) + @net,
-       IC_Balance   = @before + @net,
+       IC_Balance   = @cardBefore + @net,
        Update_Time  = GETDATE()
  WHERE Person_ID = @personId AND Card_State = 0",
                 SqlSession.P("@net", net),
-                SqlSession.P("@before", before),
+                SqlSession.P("@cardBefore", cardBefore),
                 SqlSession.P("@personId", request.PersonId));
             if (!FundBiz.BalanceApplied(db, request.PersonId, before + net))
             {
@@ -184,21 +195,24 @@ UPDATE dbo.ST_Card
                 return Api.Fail(409, "40922", "充值未执行：" + reason);
             }
 
+            // 2b 充值优先冲抵挂账：库内已按 net 增加，挂账按本次入库额逐笔核销并单独留痕
+            var arrearsSettled = BalanceArrearsBiz.SettleOnRecharge(db, request.PersonId, amount, voucher, userNo);
+
             // 3 按帐户类别规则清补贴：只使用补贴的帐户类别不清
             var subsidyCleared = false;
             if (request.ClearSubsidy != false)
                 subsidyCleared = FundBiz.ClearSubsidy(db, request.PersonId) > 0;
 
-            // 4 勾选转账时写小账户转账流水，Card_Balance 记转账前主账户余额（充值前余额 + 充值额）
+            // 4 勾选转账时写小账户转账流水，Card_Balance 记转账前主账户卡片余额（充值前卡片余额 + 充值额）
             if (small > 0m)
             {
                 db.Exec(@"
 INSERT INTO dbo.ST_TransferAccount (Person_ID, Transfer_Date, Transfer_Fund, User_No, Card_Balance, Remark)
-VALUES (@personId, GETDATE(), @small, @userNo, @before, @remark)",
+VALUES (@personId, GETDATE(), @small, @userNo, @cardBefore, @remark)",
                     SqlSession.P("@personId", request.PersonId),
                     SqlSession.P("@small", small),
                     SqlSession.P("@userNo", CardBiz.Cut(userNo, 20) ?? string.Empty),
-                    SqlSession.P("@before", before + amount),
+                    SqlSession.P("@cardBefore", cardBefore + amount),
                     SqlSession.P("@remark", remark));
             }
 
@@ -247,6 +261,8 @@ VALUES (@personId, GETDATE(), @small, @userNo, @before, @remark)",
             smallTransfer = small,
             beforeBalance = before,
             afterBalance = before + net,
+            cardBeforeBalance = cardBefore,
+            cardAfterBalance = cardBefore + net,
             smallBalance = smallBefore,
             subsidyCleared = request.ClearSubsidy != false,
             opUser = userNo,
@@ -395,6 +411,9 @@ public class FundRechargeRequest
 
     [JsonConverter(typeof(FlexibleMoneyConverter))]
     public string? BeforeBalance { get; set; }
+
+    [JsonConverter(typeof(FlexibleMoneyConverter))]
+    public string? CardBalance { get; set; }
 
     public bool? ClearSubsidy { get; set; }
     public string? VoucherNo { get; set; }

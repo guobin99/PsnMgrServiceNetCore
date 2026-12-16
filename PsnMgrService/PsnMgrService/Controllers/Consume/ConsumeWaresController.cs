@@ -284,7 +284,7 @@ UPDATE dbo.XF_WareInfo
     /// <summary>PATCH api/consume/wares/{wareId}/status：启停菜品/商品。</summary>
     [HttpPatch("{wareId:int}/status")]
     [RequirePermission("consume:menu:update", "consume:ware:update")]
-    public IActionResult SetStatus(int wareId, [FromQuery] string? systemNo, [FromBody] ConsumeStatusRequest request)
+    public IActionResult SetStatus(int wareId, [FromQuery] string? systemNo = null, [FromBody] ConsumeStatusRequest request = null)
     {
         if (request == null) return Api.BadRequest("请求内容不能为空");
         var system = NormSystem(systemNo);
@@ -317,7 +317,7 @@ UPDATE dbo.XF_WareInfo
     /// <summary>DELETE api/consume/wares/{wareId}：删除菜品/商品，带引用检查。</summary>
     [HttpDelete("{wareId:int}")]
     [RequirePermission("consume:menu:delete", "consume:ware:delete")]
-    public IActionResult Delete(int wareId, [FromQuery] string? systemNo, [FromQuery] bool confirmDish = false)
+    public IActionResult Delete(int wareId, [FromQuery] string? systemNo = null, [FromQuery] bool confirmDish = false)
     {
         var system = NormSystem(systemNo);
         if (!Check(system, "delete", out var denied)) return denied!;

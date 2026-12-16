@@ -178,7 +178,7 @@ VALUES (@date, @week, @ware, @repast, NULL, @area)",
     /// <summary>DELETE api/consume/dish-plans/cell：清空某格。</summary>
     [HttpDelete("cell")]
     [RequirePermission("consume:dailyDish:update")]
-    public IActionResult ClearCell([FromQuery] string? areaNo, [FromQuery] int weekNo, [FromQuery] string? repastNo)
+    public IActionResult ClearCell([FromQuery] string? areaNo = null, [FromQuery] int weekNo = 0, [FromQuery] string? repastNo = null)
     {
         if (weekNo < 1 || weekNo > 7) return Api.BadRequest("星期必须是 1 到 7");
         var repast = ConsumeRules.Trim(repastNo);

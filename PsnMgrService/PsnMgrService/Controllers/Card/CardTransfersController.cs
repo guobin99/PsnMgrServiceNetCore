@@ -29,7 +29,7 @@ public class CardTransfersController : ControllerBase
     /// <summary>GET api/card/transfers/context：读卡上下文与可转账额。</summary>
     [HttpGet("context")]
     [RequirePermission("card:transfer:view")]
-    public IActionResult Context([FromQuery] int personId, [FromQuery] string? cardNo)
+    public IActionResult Context([FromQuery] int personId = 0, [FromQuery] string? cardNo = null)
     {
         using var db = SqlAccess.Open();
         var id = ResolvePersonId(db, personId, cardNo, out var error);
@@ -84,6 +84,14 @@ public class CardTransfersController : ControllerBase
             clientBefore = parsedBefore;
         }
 
+        decimal? clientCard = null;
+        if (!string.IsNullOrWhiteSpace(request.CardBalance))
+        {
+            var cardError = FundBiz.ParseMoney(request.CardBalance, true, out var parsedCard);
+            if (cardError != null) return Api.Fail(400, "40020", "卡片余额" + cardError);
+            clientCard = parsedCard;
+        }
+
         using var db = SqlAccess.Open();
 
         var previous = FundBiz.FindByRequest(db, request.RequestNo);
@@ -114,6 +122,8 @@ public class CardTransfersController : ControllerBase
         var smallBefore = context.smallBalance ?? 0m;
         var subsidyBefore = context.subsidyFund ?? 0m;
         var smallMax = context.smallAccountMax ?? 0m;
+        // 卡片口径：IC 卡取卡片实读余额；未读卡回退库内余额。库内 before 仍用于记账与余额校验
+        var cardBefore = clientCard != null ? clientCard.Value : before;
 
         if (clientBefore != null && Math.Abs(clientBefore.Value - before) > 0.005m)
             return Api.Fail(409, "40923", "余额已变化，请刷新后重试");
@@ -125,6 +135,9 @@ public class CardTransfersController : ControllerBase
         if (amount > before)
             return Api.Fail(409, "40921",
                 "超出可转账额：可转 " + before.ToString("0.00", CultureInfo.InvariantCulture) + " 元");
+        if (clientCard != null && amount > cardBefore)
+            return Api.Fail(409, "40921",
+                "超出可转账额：卡片余额 " + cardBefore.ToString("0.00", CultureInfo.InvariantCulture) + " 元");
 
         if (CardBiz.ConfigInt(db, "Card.Transfer.CheckSmallMax", 1) == 1)
         {
@@ -156,15 +169,15 @@ public class CardTransfersController : ControllerBase
         db.Begin();
         try
         {
-            // 1 转账流水：Card_Balance 记转账前主账户余额
+            // 1 转账流水：Card_Balance 记转账前主账户卡片余额（IC 卡为卡片实读值，未读卡回退库内余额）
             var inserted = db.Scalar(@"
 INSERT INTO dbo.ST_TransferAccount (Person_ID, Transfer_Date, Transfer_Fund, User_No, Card_Balance, Remark)
 OUTPUT INSERTED.ID_KEY
-VALUES (@personId, GETDATE(), @amount, @userNo, @before, @remark)",
+VALUES (@personId, GETDATE(), @amount, @userNo, @cardBefore, @remark)",
                 SqlSession.P("@personId", request.PersonId),
                 SqlSession.P("@amount", amount),
                 SqlSession.P("@userNo", CardBiz.Cut(userNo, 20) ?? string.Empty),
-                SqlSession.P("@before", before),
+                SqlSession.P("@cardBefore", cardBefore),
                 SqlSession.P("@remark", remark));
             flowId = inserted == null ? 0 : Convert.ToInt64(inserted, CultureInfo.InvariantCulture);
 
@@ -174,12 +187,12 @@ VALUES (@personId, GETDATE(), @amount, @userNo, @before, @remark)",
             db.Exec(@"
 UPDATE dbo.ST_Card
    SET Card_Balance = ISNULL(Card_Balance, 0) - @amount,
-       IC_Balance   = @before - @amount,
+       IC_Balance   = @cardBefore - @amount,
        Update_Time  = GETDATE()
  WHERE Person_ID = @personId AND Card_State = 0
    AND ISNULL(Card_Balance, 0) >= @amount",
                 SqlSession.P("@amount", amount),
-                SqlSession.P("@before", before),
+                SqlSession.P("@cardBefore", cardBefore),
                 SqlSession.P("@personId", request.PersonId));
             if (!FundBiz.BalanceApplied(db, request.PersonId, before - amount))
             {
@@ -236,6 +249,8 @@ UPDATE dbo.ST_Card
             amount,
             beforeBalance = before,
             afterBalance = before - amount,
+            cardBeforeBalance = cardBefore,
+            cardAfterBalance = cardBefore - amount,
             smallBalance = smallBefore,
             smallBalanceAfter = smallBefore + amount,
             subsidyCleared,
@@ -380,6 +395,9 @@ public class FundTransferRequest
 
     [JsonConverter(typeof(FlexibleMoneyConverter))]
     public string? BeforeBalance { get; set; }
+
+    [JsonConverter(typeof(FlexibleMoneyConverter))]
+    public string? CardBalance { get; set; }
 
     public string? Password { get; set; }
     public string? Remark { get; set; }

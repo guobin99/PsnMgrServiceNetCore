@@ -308,7 +308,7 @@ SELECT ID_KEY AS idKey, OrderID AS orderId, Pay_State_Snapshot AS payStateSnapsh
     /// <summary>POST api/card/pay-orders/{idKey}/notes：人工对账标记（只追加，不改订单状态）。</summary>
     [HttpPost("{idKey:int}/notes")]
     [RequirePermission("card:payOrder:note")]
-    public IActionResult AddNote(int idKey, [FromBody] PayOrderNoteRequest request, [FromQuery] string? source)
+    public IActionResult AddNote(int idKey, [FromBody] PayOrderNoteRequest request, [FromQuery] string? source = null)
     {
         if (request == null) return Api.BadRequest("请求内容不能为空");
         var type = (request.NoteType ?? string.Empty).Trim().ToUpperInvariant();

@@ -28,7 +28,8 @@ public class ConsumeMocModesController : ControllerBase
 SELECT m.ID_KEY AS idKey, m.Moc_No AS mocNo, t.MOC_Name AS mocName, t.Area_No AS areaNo,
        m.Repast_No AS repastNo, r.Repast_Name AS repastName, r.Bgn_Time AS bgnTime, r.End_Time AS endTime,
        r.Price AS repastPrice, r.limit_times AS repastLimitTimes, r.limit_funds AS repastLimitFunds,
-       ISNULL(t.Consume_Mode, 1) AS defaultMode, m.Consume_Mode AS consumeMode, m.Remark AS remark,
+       ISNULL(t.Consume_Mode, 1) AS defaultMode, ISNULL(t.KQ_UseType, 0) AS useType,
+       m.Consume_Mode AS consumeMode, m.Remark AS remark,
        e.Discount_Rate AS discountRate, e.Limit_Times AS limitTimes, e.Limit_Fund AS limitFund,
        e.Update_Time AS updateTime
   FROM dbo.SF_MocConsumeMode m
@@ -75,7 +76,10 @@ SELECT m.ID_KEY AS idKey, m.Moc_No AS mocNo, t.MOC_Name AS mocName, t.Area_No AS
             total = items.Count,
             items,
             summary = BuildSummary(items),
-            modeOptions = ModeOptions(),
+            modeOptions = ConsumeModeCatalog.Load(db).Select(m => (object)new
+            {
+                value = m.value, label = m.label, hint = m.hint,
+            }).ToArray(),
         });
     }
 
@@ -123,7 +127,10 @@ SELECT MOC_No AS mocNo, MOC_Name AS mocName, Area_No AS areaNo, ISNULL(Consume_M
             },
             items,
             summary = BuildSummary(items),
-            modeOptions = ModeOptions(),
+            modeOptions = ConsumeModeCatalog.Load(db).Select(m => (object)new
+            {
+                value = m.value, label = m.label, hint = m.hint,
+            }).ToArray(),
             keyValueHint = terminal.consumeMode == 2 ? "键值模式需在“键值设置”中为该终端配置键值组" : null,
             csHint = "折扣率保存在 BS_MocModeExt，CS 端界面不显示该字段，但会随终端下发",
         });
@@ -140,18 +147,19 @@ SELECT MOC_No AS mocNo, MOC_Name AS mocName, Area_No AS areaNo, ISNULL(Consume_M
         var repastNo = ConsumeRules.Trim(request.RepastNo);
         if (repastNo.Length == 0) return Api.BadRequest("请选择餐别");
         var mode = request.ConsumeMode;
-        if (mode < 0 || mode > 3) return Api.BadRequest("消费模式只能是 0 记次、1 记份、2 键值、3 金额");
         var error = ValidateExt(request);
         if (error != null) return error;
 
         using var db = SqlAccess.Open();
         var terminal = db.QuerySingle<ConsumeTerminalBrief>(@"
 SELECT MOC_No AS mocNo, MOC_Name AS mocName, Area_No AS areaNo, System_No AS systemNo, Addr485 AS addr485,
-       ISNULL(Consume_Mode, 1) AS consumeMode
+       ISNULL(Consume_Mode, 1) AS consumeMode, ISNULL(KQ_UseType, 0) AS kqUseType
   FROM dbo.ST_MOC WHERE MOC_No = @no", SqlSession.P("@no", mocNo));
         if (terminal == null) return Api.BadRequest($"终端 {mocNo} 不存在");
         if (!string.Equals(terminal.systemNo, "SF", StringComparison.OrdinalIgnoreCase))
             return Api.BadRequest($"终端 {mocNo} 不属于消费子系统，不能配置餐别模式");
+        if (!ConsumeModeCatalog.AllowedModes(db, terminal.kqUseType).Contains(mode))
+            return Api.BadRequest($"机型“{ConsumeMoc.Label(terminal.kqUseType)}”不支持消费模式 {mode}，或该模式不在 MODE_SF 中");
 
         var repastExists = db.ScalarInt("SELECT COUNT(1) FROM dbo.SF_Repast WHERE Repast_No = @no AND ISNULL(BS_Is_Enable, 1) = 1",
             SqlSession.P("@no", repastNo)) > 0;
@@ -204,13 +212,14 @@ VALUES (@moc, @repast, @mode, @remark)",
     {
         if (request == null) return Api.BadRequest("请求内容不能为空");
         var mode = request.ConsumeMode;
-        if (mode < 0 || mode > 3) return Api.BadRequest("消费模式只能是 0 记次、1 记份、2 键值、3 金额");
         var error = ValidateExt(request);
         if (error != null) return error;
 
         using var db = SqlAccess.Open();
         var current = db.QuerySingle<ConsumeMocModeRow>(SelectSql + " WHERE m.ID_KEY = @id", SqlSession.P("@id", idKey));
         if (current == null) return Api.Fail(404, "40404", "配置不存在，可能已被他人删除");
+        if (!ConsumeModeCatalog.AllowedModes(db, current.useType).Contains(mode))
+            return Api.BadRequest($"机型“{ConsumeMoc.Label(current.useType)}”不支持消费模式 {mode}，或该模式不在 MODE_SF 中");
 
         db.Begin();
         try
@@ -304,12 +313,21 @@ VALUES (@moc, @repast, @mode, @remark)",
             db.Begin();
             try
             {
-                var terminal = db.ScalarInt("SELECT COUNT(1) FROM dbo.ST_MOC WHERE MOC_No = @no AND System_No = 'SF'",
-                    SqlSession.P("@no", target)) > 0;
-                if (!terminal)
+                var useTypeValue = db.Scalar("SELECT TOP 1 ISNULL(KQ_UseType, 0) FROM dbo.ST_MOC WHERE MOC_No = @no AND System_No = 'SF'",
+                    SqlSession.P("@no", target));
+                if (useTypeValue == null)
                 {
                     db.Rollback();
                     failed.Add(new { mocNo = target, message = "终端不存在或不属于消费子系统" });
+                    continue;
+                }
+                var targetUseType = Convert.ToInt32(useTypeValue, CultureInfo.InvariantCulture);
+                var targetAllowed = ConsumeModeCatalog.AllowedModes(db, targetUseType);
+                var unsupported = source.FirstOrDefault(row => !targetAllowed.Contains(row.consumeMode));
+                if (unsupported != null)
+                {
+                    db.Rollback();
+                    failed.Add(new { mocNo = target, message = $"机型“{ConsumeMoc.Label(targetUseType)}”不支持模式 {unsupported.consumeMode}，或该模式不在 MODE_SF 中" });
                     continue;
                 }
 
@@ -463,13 +481,6 @@ ELSE
         };
     }
 
-    private static object ModeOptions() => new[]
-    {
-        new { value = 0, label = "记次", hint = "按次数扣款，单价取餐别价格" },
-        new { value = 1, label = "记份", hint = "按份数扣款，单价取餐别价格" },
-        new { value = 2, label = "键值", hint = "按键位取金额，需配置键值组" },
-        new { value = 3, label = "金额", hint = "按输入金额扣款" },
-    };
 }
 
 public class ConsumeMocModeRow
@@ -486,6 +497,7 @@ public class ConsumeMocModeRow
     public int repastLimitTimes { get; set; }
     public decimal repastLimitFunds { get; set; }
     public byte defaultMode { get; set; }
+    public int useType { get; set; }
     public byte consumeMode { get; set; }
     public string? remark { get; set; }
     public int? discountRate { get; set; }
@@ -506,6 +518,7 @@ public class ConsumeTerminalBrief
     public string? ipAddr { get; set; }
     public string? addr485 { get; set; }
     public byte consumeMode { get; set; }
+    public int kqUseType { get; set; }
     public int keyType { get; set; }
     public int discountKind { get; set; }
 }

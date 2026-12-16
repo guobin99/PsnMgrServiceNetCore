@@ -252,7 +252,7 @@ VALUES (@no, @name, @remark, @mode, @enabled, @sort)",
     /// <summary>DELETE api/consume/ware-types/{typeNo}：删除类别，被菜品引用时拒绝。</summary>
     [HttpDelete("{typeNo}")]
     [RequirePermission("consume:menu:delete", "consume:ware:delete")]
-    public IActionResult Delete(string typeNo, [FromQuery] string? usage)
+    public IActionResult Delete(string typeNo, [FromQuery] string? usage = null)
     {
         if (!CheckUsage(usage, "delete", out var denied)) return denied!;
         var menu = IsMenu(usage);
