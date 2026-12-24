@@ -89,6 +89,8 @@ builder.Services.AddScoped<PsnMgrService.Services.ModuleService>();
 
 // 同步任务执行器：轮询 BS_SyncLog 的待执行记录并真正执行（可用 Sync:RunnerEnabled 关闭）
 builder.Services.AddHostedService<PsnMgrService.Services.SyncTaskRunner>();
+// 考勤排班后台作业：处理按班次安排的大批量异步排班（分片事务、可取消）
+builder.Services.AddHostedService<PsnMgrService.Services.Attendance.AttendanceJobWorker>();
 // 1. 定义 CORS 策略
 builder.Services.AddCors(options =>
 {
