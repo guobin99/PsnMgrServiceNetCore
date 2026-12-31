@@ -71,7 +71,10 @@ public static class DbUpdater
                 {
                     foreach (string batch in batches)
                     {
-                        using var cmd = new SqlCommand(batch, cn, tx)
+                        // 防御性去掉批首 U+FEFF，避免任何残留 BOM 进入 SQL Server
+                        string sql = batch.TrimStart('\uFEFF');
+                        if (string.IsNullOrWhiteSpace(sql)) continue;
+                        using var cmd = new SqlCommand(sql, cn, tx)
                         {
                             CommandTimeout = CommandTimeoutSeconds
                         };
@@ -110,10 +113,15 @@ public static class DbUpdater
     {
         byte[] raw = File.ReadAllBytes(path);
 
-        if (raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF)
+        // 循环剥离全部前导 UTF-8 BOM：历史上出现过双 BOM，只剥一个会把 U+FEFF 带进 SQL 文本
+        int offset = 0;
+        while (raw.Length - offset >= 3
+            && raw[offset] == 0xEF && raw[offset + 1] == 0xBB && raw[offset + 2] == 0xBF)
+            offset += 3;
+        if (offset > 0)
         {
             encodingName = "UTF-8(BOM)";
-            return Encoding.UTF8.GetString(raw, 3, raw.Length - 3);
+            return Encoding.UTF8.GetString(raw, offset, raw.Length - offset);
         }
         if (raw.Length >= 2 && raw[0] == 0xFF && raw[1] == 0xFE)
         {

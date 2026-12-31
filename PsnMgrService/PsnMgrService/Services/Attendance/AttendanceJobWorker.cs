@@ -1,4 +1,4 @@
-using Microsoft.Extensions.Hosting;
+﻿using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace PsnMgrService.Services.Attendance;
@@ -26,6 +26,7 @@ public sealed class AttendanceJobWorker : BackgroundService
                     var worked = false;
                     while (!stoppingToken.IsCancellationRequested && AttendanceSchedules.ProcessPendingJobs()) worked = true;
                     while (!stoppingToken.IsCancellationRequested && AttendanceExceptionJobs.ProcessPendingJobs()) worked = true;
+                    while (!stoppingToken.IsCancellationRequested && AttendanceDataJobs.ProcessPendingJobs()) worked = true;
                     if (!worked) break;
                     await Task.Yield();
                 }
